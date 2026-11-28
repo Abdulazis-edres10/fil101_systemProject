@@ -1,0 +1,1352 @@
+/* =========================================================================
+   SKAMI — Application: router, navigation and views
+   ========================================================================= */
+(function (S) {
+  'use strict';
+
+  const { UI, Store, Auth, CATEGORIES: C } = S;
+  const { $, $$, esc, debounce, fmtDate, badge, truncate, toast, openModal, closeModal, confirmDialog,
+    fieldsHTML, wireFileFields, readFields, art, emptyState } = UI;
+
+  const CONTRIB_TYPES = { vocabulary: 'Vocabulary', culture: 'Cultural Heritage', history: 'Historical Entry' };
+  const entries = obj => Object.entries(obj).map(([value, label]) => ({ value, label }));
+  const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const matches = (item, keys, q) => !q || keys.some(k => norm(item[k]).includes(q));
+  const byNewest = (a, b) => String(b.createdAt).localeCompare(String(a.createdAt));
+
+  /** Per-view filter state, kept while navigating between views. */
+  const state = {
+    wika: { q: '', category: '', pos: '', context: '', sort: 'az' },
+    kultura: { q: '', category: '' },
+    kasaysayan: { q: '', section: '', status: '' },
+    my: { status: '' },
+    adminContrib: { status: 'Pending', type: '' },
+    crud: {}
+  };
+
+  /* =====================================================================
+     Schemas (shared by admin CRUD forms)
+     ===================================================================== */
+  const SCHEMA = {
+    vocab: [
+      { name: 'word', label: 'Maranao word / phrase', required: true },
+      { name: 'pos', label: 'Part of speech', type: 'select', options: C.vocabPos, required: true },
+      { name: 'filipino', label: 'Filipino translation', required: true },
+      { name: 'english', label: 'English translation', required: true },
+      { name: 'category', label: 'Category', type: 'select', options: C.vocabCategory, required: true },
+      { name: 'context', label: 'Context', type: 'select', options: C.vocabContext, required: true, help: 'Darangen, Kirim or Bayok context where relevant.' },
+      { name: 'meaning', label: 'Meaning', type: 'textarea', rows: 3, required: true },
+      { name: 'usage', label: 'Usage notes', type: 'textarea', rows: 3 },
+      { name: 'source', label: 'Reference / source note', full: true }
+    ],
+    culture: [
+      { name: 'category', label: 'Gallery category', type: 'select', options: entries(C.culture), required: true },
+      { name: 'name', label: 'Name', required: true },
+      { name: 'subtype', label: 'Type / classification', placeholder: 'e.g., Garment, Dance, Condiment' },
+      { name: 'origin', label: 'Origin / history notes' },
+      { name: 'description', label: 'Description', type: 'textarea', rows: 3, required: true },
+      { name: 'materials', label: 'Materials / construction', type: 'textarea', rows: 2 },
+      { name: 'ingredients', label: 'Ingredients (for food)', type: 'textarea', rows: 2 },
+      { name: 'uses', label: 'Uses / occasions', type: 'textarea', rows: 2 },
+      { name: 'significance', label: 'Cultural significance', type: 'textarea', rows: 3, required: true },
+      { name: 'source', label: 'Reference / source note', full: true },
+      { name: 'image', label: 'Image (optional)', type: 'file', help: 'JPG/PNG up to 5 MB. Large images are resized automatically.' }
+    ],
+    history: [
+      { name: 'section', label: 'Section', type: 'select', options: entries(C.history), required: true },
+      { name: 'title', label: 'Title', required: true },
+      { name: 'period', label: 'Period / era', placeholder: 'e.g., Traditional, Late 19th century' },
+      { name: 'summary', label: 'Summary', type: 'textarea', rows: 2, required: true },
+      { name: 'details', label: 'Details', type: 'textarea', rows: 5 },
+      { name: 'source', label: 'Reference / source note', full: true }
+    ],
+    timeline: [
+      { name: 'date', label: 'Date / era', required: true, help: 'Use an approximate era unless the date is verified.' },
+      { name: 'title', label: 'Event title', required: true },
+      { name: 'status', label: 'Verification status', type: 'select', options: C.timelineStatus, required: true },
+      { name: 'description', label: 'Description', type: 'textarea', rows: 3, required: true },
+      { name: 'source', label: 'Reference / source note', full: true }
+    ],
+    contribution: [
+      { name: 'type', label: 'Contribution type', type: 'select', options: entries(CONTRIB_TYPES), required: true },
+      { name: 'title', label: 'Term / title', required: true, placeholder: 'Maranao word, item name or historical topic' },
+      { name: 'v_category', label: 'Vocabulary category', type: 'select', options: C.vocabCategory, required: true, showIf: 'type:vocabulary' },
+      { name: 'c_category', label: 'Gallery category', type: 'select', options: entries(C.culture), required: true, showIf: 'type:culture' },
+      { name: 'h_category', label: 'History section', type: 'select', options: entries(C.history), required: true, showIf: 'type:history' },
+      { name: 'pos', label: 'Part of speech', type: 'select', options: C.vocabPos, required: true, showIf: 'type:vocabulary' },
+      { name: 'filipino', label: 'Filipino translation', required: true, showIf: 'type:vocabulary' },
+      { name: 'english', label: 'English translation', required: true, showIf: 'type:vocabulary' },
+      { name: 'meaning', label: 'Meaning', type: 'textarea', rows: 3, required: true, showIf: 'type:vocabulary' },
+      { name: 'usage', label: 'Usage notes / example context', type: 'textarea', rows: 2, showIf: 'type:vocabulary' },
+      { name: 'subtype', label: 'Type / classification', placeholder: 'e.g., Garment, Dance, Dish', showIf: 'type:culture' },
+      { name: 'description', label: 'Description', type: 'textarea', rows: 3, required: true, showIf: 'type:culture' },
+      { name: 'materials', label: 'Ingredients / materials', type: 'textarea', rows: 2, showIf: 'type:culture' },
+      { name: 'significance', label: 'Cultural significance', type: 'textarea', rows: 2, showIf: 'type:culture' },
+      { name: 'period', label: 'Period / era', placeholder: 'Approximate if unverified', showIf: 'type:history' },
+      { name: 'details', label: 'Historical account / details', type: 'textarea', rows: 5, required: true, showIf: 'type:history' },
+      { name: 'source', label: 'Reference / source note', type: 'textarea', rows: 2, required: true, help: 'Who or what is the source? e.g., "Told by my grandmother from Tugaya", a book, or a museum.' },
+      { name: 'image', label: 'Image (optional)', type: 'file', help: 'JPG/PNG up to 5 MB. Large images are resized automatically.' }
+    ]
+  };
+
+  /* =====================================================================
+     Routing
+     ===================================================================== */
+  const ROUTES = {
+    '/':                    { title: 'Home', view: viewLanding, access: 'public' },
+    '/login':               { title: 'Login', view: v => viewAuth(v, 'login'), access: 'guest' },
+    '/register':            { title: 'Register', view: v => viewAuth(v, 'register'), access: 'guest' },
+    '/wika':                { title: 'Language Preservation', view: viewWika, access: 'user' },
+    '/kultura':             { title: 'Cultural Heritage Gallery', view: viewKultura, access: 'user' },
+    '/kasaysayan':          { title: 'History', view: viewKasaysayan, access: 'user' },
+    '/contribute':          { title: 'Community Contribution', view: viewContribute, access: 'user' },
+    '/my-contributions':    { title: 'My Contributions', view: viewMyContributions, access: 'user' },
+    '/profile':             { title: 'User Profile', view: viewProfile, access: 'user' },
+    '/admin':               { title: 'Admin Dashboard', view: viewDashboard, access: 'admin' },
+    '/admin/analytics':     { title: 'Visitor Analytics', view: viewAnalytics, access: 'admin' },
+    '/admin/language':      { title: 'Language Management', view: viewAdminLanguage, access: 'admin' },
+    '/admin/culture':       { title: 'Cultural Content Management', view: viewAdminCulture, access: 'admin' },
+    '/admin/history':       { title: 'History Management', view: viewAdminHistory, access: 'admin' },
+    '/admin/contributions': { title: 'Contribution Management', view: viewAdminContributions, access: 'admin' },
+    '/admin/users':         { title: 'User Management', view: viewAdminUsers, access: 'admin' }
+  };
+
+  const NAV = {
+    user: [
+      { group: 'Discover', items: [
+        { path: '/wika', label: 'Wika', sub: 'Language Preservation', icon: 'Aa' },
+        { path: '/kultura', label: 'Kultura', sub: 'Cultural Heritage Gallery', icon: '❋' },
+        { path: '/kasaysayan', label: 'Kasaysayan', sub: 'History & Timeline', icon: '☾' }
+      ] },
+      { group: 'Community', items: [
+        { path: '/contribute', label: 'Contribute', sub: 'Share knowledge', icon: '＋' },
+        { path: '/my-contributions', label: 'My Contributions', sub: 'Track submissions', icon: '◷' }
+      ] },
+      { group: 'Account', items: [
+        { path: '/profile', label: 'Profile', sub: 'Account details', icon: '◉' }
+      ] }
+    ],
+    admin: [
+      { group: 'Administration', items: [
+        { path: '/admin', label: 'Dashboard', sub: 'Overview', icon: '▦' },
+        { path: '/admin/analytics', label: 'Visitor Analytics', sub: 'Logins & visits', icon: '▤' },
+        { path: '/admin/contributions', label: 'Contributions', sub: 'Review queue', icon: '◷', badge: () => Store.all('contributions').filter(c => c.status === 'Pending').length },
+        { path: '/admin/users', label: 'Users', sub: 'Accounts & access', icon: '◉' }
+      ] },
+      { group: 'Content', items: [
+        { path: '/admin/language', label: 'Language', sub: 'Vocabulary CRUD', icon: 'Aa' },
+        { path: '/admin/culture', label: 'Cultural Content', sub: 'Gallery CRUD', icon: '❋' },
+        { path: '/admin/history', label: 'History', sub: 'Records & timeline', icon: '☾' }
+      ] },
+      { group: 'Preview user views', items: [
+        { path: '/wika', label: 'Wika', sub: 'Language', icon: '↗' },
+        { path: '/kultura', label: 'Kultura', sub: 'Gallery', icon: '↗' },
+        { path: '/kasaysayan', label: 'Kasaysayan', sub: 'History', icon: '↗' },
+        { path: '/profile', label: 'Profile', sub: 'Your account', icon: '↗' }
+      ] }
+    ]
+  };
+
+  let redirectAfterLogin = null;
+
+  const go = path => { location.hash = '#' + path; };
+  const currentPath = () => (location.hash.replace(/^#/, '') || '/').split('?')[0];
+  const homeFor = user => (user && user.role === 'admin' ? '/admin' : '/wika');
+
+  function render() {
+    const path = currentPath();
+    const route = ROUTES[path];
+    const user = Auth.current();
+
+    if (!route) { go(user ? homeFor(user) : '/'); return; }
+    if (route.access === 'guest' && user) { go(homeFor(user)); return; }
+    if ((route.access === 'user' || route.access === 'admin') && !user) {
+      redirectAfterLogin = path;
+      toast('Please log in to continue.', 'info');
+      go('/login'); return;
+    }
+    if (route.access === 'admin' && user.role !== 'admin') {
+      toast('That area is for administrators only.', 'error');
+      go('/wika'); return;
+    }
+
+    closeModal();
+    renderChrome(user, path);
+    // Each route renders into a fresh container so listeners never accumulate.
+    const main = $('#main');
+    const view = document.createElement('div');
+    view.className = 'view';
+    main.replaceChildren(view);
+    route.view(view, user);
+    document.title = `${route.title} · SKAMI`;
+    Store.recordVisit(route.title);
+    main.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+
+  /* ---------- Header + side navigation ---------- */
+  function renderChrome(user, path) {
+    const topnav = $('#topnav');
+    const side = $('#sidenav');
+    const menuBtn = $('#menu-toggle');
+    document.body.classList.toggle('has-sidenav', !!user);
+
+    if (!user) {
+      topnav.innerHTML = `
+        <a class="btn btn--ghost btn--small ${path === '/login' ? 'is-active' : ''}" href="#/login">Log in</a>
+        <a class="btn btn--primary btn--small ${path === '/register' ? 'is-active' : ''}" href="#/register">Register</a>`;
+      side.hidden = true; menuBtn.hidden = true;
+      return;
+    }
+
+    topnav.innerHTML = `
+      <span class="user-chip" title="${esc(user.email)}">
+        <span class="avatar" aria-hidden="true">${esc(initials(user.name))}</span>
+        <span class="user-chip__text"><strong>${esc(user.name)}</strong><small>${user.role === 'admin' ? 'Administrator' : 'Registered User'}</small></span>
+      </span>
+      <button type="button" class="btn btn--ghost btn--small" id="logout-btn">Log out</button>`;
+    $('#logout-btn').addEventListener('click', () => {
+      Auth.logout();
+      toast('You have been logged out. Salamat!', 'success');
+      go('/');
+    });
+
+    const groups = NAV[user.role === 'admin' ? 'admin' : 'user'];
+    side.innerHTML = groups.map(g => `
+      <div class="sidenav__group">
+        <p class="sidenav__label">${esc(g.group)}</p>
+        <ul>
+          ${g.items.map(it => {
+            const count = it.badge ? it.badge() : 0;
+            const active = it.path === path;
+            return `<li><a href="#${it.path}" class="sidenav__link ${active ? 'is-active' : ''}" ${active ? 'aria-current="page"' : ''}>
+              <span class="sidenav__icon" aria-hidden="true">${it.icon}</span>
+              <span class="sidenav__text"><strong>${esc(it.label)}</strong><small>${esc(it.sub)}</small></span>
+              ${count ? `<span class="count" aria-label="${count} pending">${count}</span>` : ''}
+            </a></li>`;
+          }).join('')}
+        </ul>
+      </div>`).join('');
+    side.hidden = false; menuBtn.hidden = false;
+    setMenu(false);
+  }
+
+  function setMenu(open) {
+    const side = $('#sidenav'), scrim = $('#scrim'), btn = $('#menu-toggle');
+    side.classList.toggle('is-open', open);
+    scrim.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    btn.setAttribute('aria-label', open ? 'Close navigation menu' : 'Open navigation menu');
+    document.body.classList.toggle('menu-open', open);
+  }
+
+  function initials(name) {
+    return String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+  }
+
+  function pageHeader(kicker, title, intro, actions) {
+    return `<header class="page-head">
+      <div>
+        <p class="kicker">${esc(kicker)}</p>
+        <h1>${esc(title)}</h1>
+        ${intro ? `<p class="lede">${esc(intro)}</p>` : ''}
+      </div>
+      ${actions ? `<div class="page-head__actions">${actions}</div>` : ''}
+    </header>`;
+  }
+
+  const seedNote = text => `<aside class="note" role="note"><span class="note__icon" aria-hidden="true">i</span><p>${esc(text || 'Seed content is for demonstration and should be verified with local Maranao sources (elders, cultural workers, MSU Aga Khan Museum, NCCA).')}</p></aside>`;
+
+  /* =====================================================================
+     Public views
+     ===================================================================== */
+  function viewLanding(root, user) {
+    const vocab = Store.all('vocab');
+    const word = vocab.length ? vocab[Math.floor(Date.now() / 864e5) % vocab.length] : null;
+    const counts = {
+      vocab: vocab.length,
+      culture: Store.all('culture').length,
+      history: Store.all('history').length + Store.all('timeline').length,
+      users: Store.all('users').length
+    };
+    const cta = user
+      ? `<a class="btn btn--gold btn--lg" href="#${homeFor(user)}">Go to my ${user.role === 'admin' ? 'dashboard' : 'workspace'}</a>`
+      : `<a class="btn btn--gold btn--lg" href="#/register">Create a free account</a>
+         <a class="btn btn--light btn--lg" href="#/login">Log in</a>`;
+
+    root.innerHTML = `
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero__inner">
+          <p class="hero__kicker">Tuklasin · Pangalagaan · Ipamana</p>
+          <h1 id="hero-title">The living heritage of the people of the lake.</h1>
+          <p class="hero__lede">SKAMI is a digital home for Maranao language, culture and history — from the words spoken around Lake Lanao (<em>Ranao</em>) to the <em>Okir</em> carved on the <em>Torogan</em> and the epic <em>Darangen</em>.</p>
+          <div class="hero__actions">${cta}</div>
+        </div>
+        <div class="hero__wave" aria-hidden="true"></div>
+      </section>
+
+      <section class="container stats-row" aria-label="Collection at a glance">
+        ${[['Vocabulary entries', counts.vocab], ['Cultural items', counts.culture], ['History records', counts.history], ['Community members', counts.users]]
+          .map(([l, n]) => `<div class="stat"><span class="stat__num">${n}</span><span class="stat__label">${l}</span></div>`).join('')}
+      </section>
+
+      <section class="container section" aria-labelledby="modules-title">
+        <h2 id="modules-title" class="section__title">Explore the modules</h2>
+        <div class="grid grid--4">
+          ${[
+            ['Wika', 'Language Preservation', 'Maranao vocabulary with Filipino and English translations, usage notes, and Darangen / Kirim context.', '/wika', 'vocab'],
+            ['Kultura', 'Cultural Heritage Gallery', 'Attire, food, music and dance, arts, weaving and architecture — each with its story and significance.', '/kultura', 'arts'],
+            ['Kasaysayan', 'History', 'Origins, historical personalities, oral literature and traditional governance, plus a historical timeline.', '/kasaysayan', 'history'],
+            ['Ambag', 'Community Contribution', 'Share words, traditions and stories. Administrators review each submission before it is published.', '/contribute', 'food']
+          ].map(([t, s, d, p, k]) => `
+            <article class="card card--module">
+              <div class="card__art">${art(k, t)}</div>
+              <div class="card__body">
+                <p class="kicker">${esc(s)}</p>
+                <h3>${esc(t)}</h3>
+                <p>${esc(d)}</p>
+                <a class="link-arrow" href="#${p}">Open ${esc(t)}<span class="visually-hidden"> — ${esc(s)}</span></a>
+              </div>
+            </article>`).join('')}
+        </div>
+      </section>
+
+      <section class="container section split" aria-label="Word of the day and demo accounts">
+        ${word ? `<article class="word-day">
+          <p class="kicker">Word of the day</p>
+          <h2 class="word-day__word">${esc(word.word)}</h2>
+          <p class="word-day__pos">${esc(word.pos)} · ${esc(word.category)}</p>
+          <dl class="trans">
+            <div><dt>Filipino</dt><dd>${esc(word.filipino)}</dd></div>
+            <div><dt>English</dt><dd>${esc(word.english)}</dd></div>
+          </dl>
+          <p>${esc(word.meaning)}</p>
+        </article>` : ''}
+        <article class="panel">
+          <h2 class="panel__title">Testing the system</h2>
+          <p>Use these demo accounts, or register your own. Quick-fill buttons are also on the login page.</p>
+          <table class="table table--compact">
+            <thead><tr><th scope="col">Role</th><th scope="col">Email</th><th scope="col">Password</th></tr></thead>
+            <tbody>
+              <tr><td>Registered User</td><td><code>user@skami.ph</code></td><td><code>User@123</code></td></tr>
+              <tr><td>Administrator</td><td><code>admin@skami.ph</code></td><td><code>Admin@123</code></td></tr>
+            </tbody>
+          </table>
+          ${seedNote()}
+        </article>
+      </section>`;
+  }
+
+  function viewAuth(root, mode) {
+    const isLogin = mode === 'login';
+    root.innerHTML = `
+      <div class="auth">
+        <section class="auth__intro" aria-hidden="true">
+          <p class="hero__kicker">SKAMI</p>
+          <h2>${isLogin ? 'Maoyag ka! Welcome back.' : 'Join the community of keepers.'}</h2>
+          <p>${isLogin ? 'Continue exploring Maranao language, culture and history.' : 'Register to explore every module and share what you know with the community.'}</p>
+          <div class="auth__okir">${art('arts', 'auth')}</div>
+        </section>
+        <section class="auth__card" aria-labelledby="auth-title">
+          <div class="tabs" role="tablist" aria-label="Account">
+            <a role="tab" class="tab ${isLogin ? 'is-active' : ''}" aria-selected="${isLogin}" href="#/login">Log in</a>
+            <a role="tab" class="tab ${!isLogin ? 'is-active' : ''}" aria-selected="${!isLogin}" href="#/register">Register</a>
+          </div>
+          <h1 id="auth-title" class="auth__title">${isLogin ? 'Log in to SKAMI' : 'Create your account'}</h1>
+          <form id="auth-form" class="form" novalidate>
+            ${isLogin ? `
+              <div class="field field--full"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required></div>
+              <div class="field field--full"><label for="password">Password</label>
+                <div class="pw"><input id="password" name="password" type="password" autocomplete="current-password" required>
+                <button type="button" class="pw__toggle" aria-label="Show password" data-toggle-pw>Show</button></div></div>
+            ` : `
+              <div class="field field--full"><label for="name">Full name <span class="req" aria-hidden="true">*</span></label><input id="name" name="name" autocomplete="name" required></div>
+              <div class="field field--full"><label for="email">Email <span class="req" aria-hidden="true">*</span></label><input id="email" name="email" type="email" autocomplete="email" required></div>
+              <div class="field field--full"><label for="affiliation">Affiliation (optional)</label><input id="affiliation" name="affiliation" placeholder="School, community or organization"></div>
+              <div class="field"><label for="password">Password <span class="req" aria-hidden="true">*</span></label>
+                <div class="pw"><input id="password" name="password" type="password" autocomplete="new-password" minlength="6" required aria-describedby="pw-help">
+                <button type="button" class="pw__toggle" aria-label="Show password" data-toggle-pw>Show</button></div>
+                <p class="field__help" id="pw-help">At least 6 characters.</p></div>
+              <div class="field"><label for="confirm">Confirm password <span class="req" aria-hidden="true">*</span></label><input id="confirm" name="confirm" type="password" autocomplete="new-password" required></div>
+            `}
+            <p class="form__error" id="auth-error" role="alert" hidden></p>
+            <button type="submit" class="btn btn--primary btn--block">${isLogin ? 'Log in' : 'Create account'}</button>
+          </form>
+          ${isLogin ? `
+            <div class="demo">
+              <p class="demo__label">Demo quick-fill</p>
+              <div class="demo__buttons">
+                <button type="button" class="btn btn--ghost btn--small" data-demo="user">Registered User</button>
+                <button type="button" class="btn btn--ghost btn--small" data-demo="admin">Administrator</button>
+              </div>
+            </div>` : ''}
+        </section>
+      </div>`;
+
+    const form = $('#auth-form', root);
+    const err = $('#auth-error', root);
+
+    root.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-toggle-pw]');
+      if (t) {
+        const input = t.previousElementSibling;
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        t.textContent = show ? 'Hide' : 'Show';
+        t.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      }
+      const d = e.target.closest('[data-demo]');
+      if (d) {
+        const admin = d.dataset.demo === 'admin';
+        form.email.value = admin ? 'admin@skami.ph' : 'user@skami.ph';
+        form.password.value = admin ? 'Admin@123' : 'User@123';
+        form.querySelector('[type=submit]').focus();
+        toast(`Filled ${admin ? 'Administrator' : 'Registered User'} demo credentials. Press Log in.`, 'info');
+      }
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      const btn = form.querySelector('[type=submit]');
+      btn.disabled = true;
+      try {
+        const data = Object.fromEntries(new FormData(form));
+        const user = isLogin ? await Auth.login(data.email, data.password) : await Auth.register(data);
+        toast(isLogin ? `Welcome back, ${user.name}!` : `Account created. Welcome, ${user.name}!`, 'success');
+        const target = redirectAfterLogin && (ROUTES[redirectAfterLogin].access !== 'admin' || user.role === 'admin')
+          ? redirectAfterLogin : homeFor(user);
+        redirectAfterLogin = null;
+        go(target);
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+        btn.disabled = false;
+      }
+    });
+  }
+
+  /* =====================================================================
+     Registered user views
+     ===================================================================== */
+  function filterBar(controls) {
+    return `<div class="filters" role="search">${controls}</div>`;
+  }
+
+  function searchControl(id, label, value, placeholder) {
+    return `<div class="field field--search"><label for="${id}" class="visually-hidden">${esc(label)}</label>
+      <span class="search-icon" aria-hidden="true">⌕</span>
+      <input id="${id}" type="search" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off"></div>`;
+  }
+
+  function selectControl(id, label, options, value, allLabel) {
+    return `<div class="field field--inline"><label for="${id}">${esc(label)}</label>
+      <select id="${id}"><option value="">${esc(allLabel || 'All')}</option>
+      ${UI.optionList(options).map(o => `<option value="${esc(o.value)}" ${o.value === value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+      </select></div>`;
+  }
+
+  /* ---------- Wika ---------- */
+  function viewWika(root) {
+    const st = state.wika;
+    root.innerHTML = `
+      ${pageHeader('Wika', 'Language Preservation', 'Maranao words and phrases with Filipino and English translations, meanings and usage notes.')}
+      ${filterBar(`
+        ${searchControl('w-q', 'Search vocabulary', st.q, 'Search Maranao, Filipino or English…')}
+        ${selectControl('w-cat', 'Category', C.vocabCategory, st.category)}
+        ${selectControl('w-pos', 'Part of speech', C.vocabPos, st.pos)}
+        ${selectControl('w-ctx', 'Context', C.vocabContext, st.context)}
+        <div class="field field--inline"><label for="w-sort">Sort</label>
+          <select id="w-sort"><option value="az" ${st.sort === 'az' ? 'selected' : ''}>A–Z</option><option value="new" ${st.sort === 'new' ? 'selected' : ''}>Newest</option></select></div>
+      `)}
+      <p class="results-count" id="w-count" aria-live="polite"></p>
+      <div class="grid grid--3" id="w-list"></div>
+      ${seedNote()}`;
+
+    const list = $('#w-list', root);
+    const draw = () => {
+      const q = norm(st.q);
+      let items = Store.all('vocab').filter(v =>
+        matches(v, ['word', 'filipino', 'english', 'meaning', 'usage'], q) &&
+        (!st.category || v.category === st.category) &&
+        (!st.pos || v.pos === st.pos) &&
+        (!st.context || v.context === st.context));
+      items.sort(st.sort === 'az' ? (a, b) => a.word.localeCompare(b.word) : byNewest);
+      $('#w-count', root).textContent = `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`;
+      list.innerHTML = items.length ? items.map(v => `
+        <article class="card card--word">
+          <button type="button" class="card__hit" data-id="${v.id}" aria-label="View details for ${esc(v.word)}"></button>
+          <div class="card__body">
+            <div class="card__meta"><span class="tag">${esc(v.pos)}</span>${v.context && v.context !== 'General' ? `<span class="tag tag--gold">${esc(v.context)}</span>` : ''}</div>
+            <h3 class="word">${esc(v.word)}</h3>
+            <dl class="trans">
+              <div><dt>Filipino</dt><dd>${esc(v.filipino)}</dd></div>
+              <div><dt>English</dt><dd>${esc(v.english)}</dd></div>
+            </dl>
+            <p class="muted">${esc(truncate(v.meaning, 120))}</p>
+            <p class="card__foot">${esc(v.category)}</p>
+          </div>
+        </article>`).join('')
+        : emptyState('No words found', 'Try a different search term or clear the filters.', '<button type="button" class="btn btn--ghost" data-clear>Clear filters</button>');
+    };
+
+    bindFilters(root, st, { 'w-q': 'q', 'w-cat': 'category', 'w-pos': 'pos', 'w-ctx': 'context', 'w-sort': 'sort' }, draw);
+    list.addEventListener('click', e => {
+      if (e.target.closest('[data-clear]')) { Object.assign(st, { q: '', category: '', pos: '', context: '' }); viewWika(root); return; }
+      const b = e.target.closest('[data-id]');
+      if (b) showVocab(Store.byId('vocab', b.dataset.id));
+    });
+    draw();
+  }
+
+  function showVocab(v) {
+    if (!v) return;
+    openModal({
+      title: v.word,
+      body: `
+        <div class="detail">
+          <div class="card__meta"><span class="tag">${esc(v.pos)}</span><span class="tag">${esc(v.category)}</span><span class="tag tag--gold">${esc(v.context || 'General')}</span></div>
+          <dl class="trans trans--lg">
+            <div><dt>Filipino</dt><dd>${esc(v.filipino)}</dd></div>
+            <div><dt>English</dt><dd>${esc(v.english)}</dd></div>
+          </dl>
+          ${dl([['Meaning', v.meaning], ['Usage notes', v.usage], ['Contributed by', v.contributedBy], ['Reference / source', v.source]])}
+        </div>`
+    });
+  }
+
+  function dl(pairs) {
+    const rows = pairs.filter(([, val]) => val);
+    return rows.length ? `<dl class="meta">${rows.map(([k, val]) => `<div><dt>${esc(k)}</dt><dd>${esc(val)}</dd></div>`).join('')}</dl>` : '';
+  }
+
+  /** Binds inputs (by id) to keys on a state object and redraws on change. */
+  function bindFilters(root, st, map, draw) {
+    Object.entries(map).forEach(([id, key]) => {
+      const el = $('#' + id, root);
+      if (!el) return;
+      const handler = () => { st[key] = el.value; draw(); };
+      el.addEventListener(el.type === 'search' ? 'input' : 'change', el.type === 'search' ? debounce(handler, 150) : handler);
+    });
+  }
+
+  /* ---------- Kultura ---------- */
+  function viewKultura(root) {
+    const st = state.kultura;
+    const cats = entries(C.culture);
+    root.innerHTML = `
+      ${pageHeader('Kultura', 'Cultural Heritage Gallery', 'Attire, food, music and dance, and the arts of the Maranao — each with its description and significance.')}
+      <div class="chips" role="group" aria-label="Filter by category" id="k-chips">
+        <button type="button" class="chip" data-cat="" aria-pressed="${!st.category}">All</button>
+        ${cats.map(c => `<button type="button" class="chip" data-cat="${c.value}" aria-pressed="${st.category === c.value}">${esc(c.label)}</button>`).join('')}
+      </div>
+      ${filterBar(searchControl('k-q', 'Search gallery', st.q, 'Search by name, material, ingredient…'))}
+      <div id="k-note"></div>
+      <p class="results-count" id="k-count" aria-live="polite"></p>
+      <div class="grid grid--3" id="k-list"></div>
+      ${seedNote()}`;
+
+    const list = $('#k-list', root);
+    const draw = () => {
+      const q = norm(st.q);
+      const items = Store.all('culture').filter(c =>
+        (!st.category || c.category === st.category) &&
+        matches(c, ['name', 'subtype', 'description', 'significance', 'materials', 'ingredients', 'uses', 'origin'], q));
+      $$('.chip', root).forEach(ch => ch.setAttribute('aria-pressed', String(ch.dataset.cat === st.category)));
+      $('#k-note', root).innerHTML = st.category === 'food' ? foodNote() : '';
+      $('#k-count', root).textContent = `${items.length} ${items.length === 1 ? 'item' : 'items'}`;
+      list.innerHTML = items.length ? items.map(c => `
+        <article class="card card--gallery">
+          <button type="button" class="card__hit" data-id="${c.id}" aria-label="View details for ${esc(c.name)}"></button>
+          <div class="card__art">${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy">` : art(c.category, c.name)}</div>
+          <div class="card__body">
+            <p class="kicker">${esc(C.culture[c.category] || c.category)}</p>
+            <h3>${esc(c.name)}</h3>
+            ${c.subtype ? `<p class="card__sub">${esc(c.subtype)}</p>` : ''}
+            <p class="muted">${esc(truncate(c.description, 120))}</p>
+          </div>
+        </article>`).join('')
+        : emptyState('Nothing in the gallery matches', 'Try another keyword or category.');
+    };
+
+    $('#k-chips', root).addEventListener('click', e => {
+      const ch = e.target.closest('[data-cat]');
+      if (ch) { st.category = ch.dataset.cat; draw(); }
+    });
+    bindFilters(root, st, { 'k-q': 'q' }, draw);
+    list.addEventListener('click', e => {
+      const b = e.target.closest('[data-id]');
+      if (b) showCulture(Store.byId('culture', b.dataset.id));
+    });
+    draw();
+  }
+
+  const foodNote = () => `<aside class="note note--warm" role="note"><span class="note__icon" aria-hidden="true">!</span>
+    <p>Recipes, ingredients and even dish names can vary across Maranao families and communities. The descriptions here are general and are not presented as the only “authentic” version.</p></aside>`;
+
+  function showCulture(c) {
+    if (!c) return;
+    openModal({
+      title: c.name, wide: true,
+      body: `
+        <div class="detail detail--media">
+          <div class="detail__art">${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : art(c.category, c.name)}</div>
+          <div>
+            <div class="card__meta"><span class="tag tag--gold">${esc(C.culture[c.category] || c.category)}</span>${c.subtype ? `<span class="tag">${esc(c.subtype)}</span>` : ''}</div>
+            <p class="detail__lede">${esc(c.description)}</p>
+            ${dl([['Origin / history', c.origin], ['Materials / construction', c.materials], ['Ingredients', c.ingredients],
+              ['Uses / occasions', c.uses], ['Significance', c.significance], ['Contributed by', c.contributedBy], ['Reference / source', c.source]])}
+            ${c.category === 'food' ? foodNote() : ''}
+          </div>
+        </div>`
+    });
+  }
+
+  /* ---------- Kasaysayan ---------- */
+  function viewKasaysayan(root) {
+    const st = state.kasaysayan;
+    const sections = entries(C.history);
+    root.innerHTML = `
+      ${pageHeader('Kasaysayan', 'History', 'Origins, personalities, oral literature and traditional governance of the Maranao, with a historical timeline.')}
+      <div class="chips" role="group" aria-label="Filter by section" id="h-chips">
+        <button type="button" class="chip" data-sec="" aria-pressed="${!st.section}">All topics</button>
+        ${sections.map(s => `<button type="button" class="chip" data-sec="${s.value}" aria-pressed="${st.section === s.value}">${esc(s.label)}</button>`).join('')}
+      </div>
+      ${filterBar(searchControl('h-q', 'Search history', st.q, 'Search topics and timeline…'))}
+      <div class="history-layout">
+        <section aria-labelledby="h-topics-title">
+          <h2 id="h-topics-title" class="section__title">Topics</h2>
+          <div id="h-list" class="stack"></div>
+        </section>
+        <section aria-labelledby="h-tl-title" class="timeline-wrap">
+          <div class="timeline-head">
+            <h2 id="h-tl-title" class="section__title">Historical Timeline</h2>
+            ${selectControl('h-status', 'Show', C.timelineStatus, st.status, 'All events')}
+          </div>
+          <ol class="timeline" id="h-timeline"></ol>
+        </section>
+      </div>
+      ${seedNote('Dates marked “Needs local verification” are approximate or unconfirmed. Editors should confirm them with historians and primary sources before publication.')}`;
+
+    const draw = () => {
+      const q = norm(st.q);
+      $$('.chip', root).forEach(ch => ch.setAttribute('aria-pressed', String(ch.dataset.sec === st.section)));
+      const items = Store.all('history').filter(h =>
+        (!st.section || h.section === st.section) && matches(h, ['title', 'summary', 'details', 'period'], q));
+      const groups = sections.filter(s => !st.section || s.value === st.section)
+        .map(s => ({ s, items: items.filter(i => i.section === s.value) })).filter(g => g.items.length);
+
+      $('#h-list', root).innerHTML = groups.length ? groups.map(g => `
+        <div class="history-group">
+          <h3 class="history-group__title">${esc(g.s.label)}</h3>
+          ${g.items.map(h => `
+            <details class="entry">
+              <summary>
+                <span class="entry__title">${esc(h.title)}</span>
+                ${h.period ? `<span class="entry__period">${esc(h.period)}</span>` : ''}
+                <span class="entry__summary">${esc(h.summary)}</span>
+              </summary>
+              <div class="entry__body">
+                ${h.details ? `<p>${esc(h.details)}</p>` : ''}
+                ${dl([['Contributed by', h.contributedBy], ['Reference / source', h.source]])}
+              </div>
+            </details>`).join('')}
+        </div>`).join('')
+        : emptyState('No topics match', 'Try another keyword or section.');
+
+      const tl = Store.all('timeline').filter(t =>
+        (!st.status || t.status === st.status) && matches(t, ['title', 'description', 'date'], q));
+      $('#h-timeline', root).innerHTML = tl.length ? tl.map(t => `
+        <li class="timeline__item ${t.status === 'Widely documented' ? '' : 'is-unverified'}">
+          <span class="timeline__dot" aria-hidden="true"></span>
+          <p class="timeline__date">${esc(t.date)}</p>
+          <h3 class="timeline__title">${esc(t.title)}</h3>
+          <p>${esc(t.description)}</p>
+          <span class="badge ${t.status === 'Widely documented' ? 'badge--approved' : 'badge--pending'}">${t.status === 'Widely documented' ? '✓' : '?'} ${esc(t.status)}</span>
+        </li>`).join('')
+        : `<li class="timeline__empty">${emptyState('No timeline events match', '')}</li>`;
+    };
+
+    $('#h-chips', root).addEventListener('click', e => {
+      const ch = e.target.closest('[data-sec]');
+      if (ch) { st.section = ch.dataset.sec; draw(); }
+    });
+    bindFilters(root, st, { 'h-q': 'q', 'h-status': 'status' }, draw);
+    draw();
+  }
+
+  /* ---------- Community contribution ---------- */
+  function viewContribute(root, user) {
+    const schema = SCHEMA.contribution;
+    root.innerHTML = `
+      ${pageHeader('Ambag', 'Community Contribution', 'Share a word, a cultural tradition or a piece of history. An administrator will review your submission before it is published.')}
+      <div class="contribute-layout">
+        <form id="c-form" class="panel form form--grid" novalidate>
+          ${fieldsHTML(schema, { type: 'vocabulary' }, 'c')}
+          <div class="form__actions field--full">
+            <button type="reset" class="btn btn--ghost">Clear</button>
+            <button type="submit" class="btn btn--primary">Submit for review</button>
+          </div>
+        </form>
+        <aside class="panel panel--soft">
+          <h2 class="panel__title">Guidelines</h2>
+          <ul class="checklist">
+            <li>Write the Maranao term as it is spoken in your community, and note spelling variants.</li>
+            <li>Always add a source: an elder, a book, a museum, or your own family tradition.</li>
+            <li>Mark uncertain dates as approximate. Do not guess.</li>
+            <li>Recipes and practices vary by family — say whose version it is.</li>
+            <li>Only upload images you took or have permission to share.</li>
+          </ul>
+          <p class="muted">Track the status of your submissions in <a href="#/my-contributions">My Contributions</a>.</p>
+        </aside>
+      </div>`;
+
+    const form = $('#c-form', root);
+    const applyType = () => {
+      const type = form.elements.type.value;
+      $$('[data-show-if]', form).forEach(w => {
+        const [, vals] = w.dataset.showIf.split(':');
+        w.hidden = !vals.split('|').includes(type);
+      });
+      $('label[for="c-title"]', form).firstChild.textContent =
+        { vocabulary: 'Maranao term ', culture: 'Item name ', history: 'Historical topic / title ' }[type];
+    };
+    form.elements.type.addEventListener('change', applyType);
+    form.addEventListener('reset', () => setTimeout(() => {
+      $$('[data-preview]', form).forEach(p => { p.innerHTML = ''; });
+      form.elements.image__current.value = ''; delete form.elements.image.dataset.dataUrl;
+      applyType();
+    }));
+    wireFileFields(form);
+    applyType();
+
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      try {
+        const d = readFields(form, schema);
+        const { type, title, source, image } = d;
+        const category = d.v_category || d.c_category || d.h_category;
+        const payload = {};
+        ['pos', 'filipino', 'english', 'meaning', 'usage', 'subtype', 'description', 'materials', 'significance', 'period', 'details']
+          .forEach(k => { if (d[k]) payload[k] = d[k]; });
+        Store.insert('contributions', { userId: user.id, type, title, category, payload, source, image, status: 'Pending' });
+        toast('Thank you! Your contribution was submitted for review.', 'success');
+        go('/my-contributions');
+      } catch (ex) { toast(ex.message, 'error'); }
+    });
+  }
+
+  function categoryLabel(type, cat) {
+    if (type === 'culture') return C.culture[cat] || cat;
+    if (type === 'history') return C.history[cat] || cat;
+    return cat;
+  }
+
+  function contributionDetailHTML(c, showUser) {
+    const p = c.payload || {};
+    const author = showUser ? Store.byId('users', c.userId) : null;
+    return `
+      <div class="detail ${c.image ? 'detail--media' : ''}">
+        ${c.image ? `<div class="detail__art"><img src="${esc(c.image)}" alt="Image submitted with ${esc(c.title)}"></div>` : ''}
+        <div>
+          <div class="card__meta"><span class="tag tag--gold">${esc(CONTRIB_TYPES[c.type])}</span><span class="tag">${esc(categoryLabel(c.type, c.category))}</span>${badge(c.status)}</div>
+          ${dl([
+            ['Submitted by', author ? `${author.name} (${author.email})` : (showUser ? 'Deleted user' : '')],
+            ['Submitted', fmtDate(c.createdAt)],
+            ['Part of speech', p.pos], ['Filipino', p.filipino], ['English', p.english],
+            ['Meaning', p.meaning], ['Usage notes', p.usage],
+            ['Type / classification', p.subtype], ['Description', p.description], ['Ingredients / materials', p.materials], ['Significance', p.significance],
+            ['Period / era', p.period], ['Details', p.details],
+            ['Reference / source', c.source],
+            ['Reviewed', c.reviewedAt ? fmtDate(c.reviewedAt) : '']
+          ])}
+          ${c.status === 'Rejected' && c.rejectionReason ? `<div class="reason"><strong>Reason for rejection</strong><p>${esc(c.rejectionReason)}</p></div>` : ''}
+        </div>
+      </div>`;
+  }
+
+  /* ---------- My Contributions ---------- */
+  function viewMyContributions(root, user) {
+    const st = state.my;
+    root.innerHTML = `
+      ${pageHeader('Ambag', 'My Contributions', 'Track the review status of everything you have shared.', '<a class="btn btn--primary" href="#/contribute">＋ New contribution</a>')}
+      <div class="chips" role="group" aria-label="Filter by status" id="m-chips"></div>
+      <div id="m-list" class="stack"></div>`;
+
+    const draw = () => {
+      const mine = Store.all('contributions').filter(c => c.userId === user.id).sort(byNewest);
+      const count = s => mine.filter(c => !s || c.status === s).length;
+      $('#m-chips', root).innerHTML = ['', 'Pending', 'Approved', 'Rejected'].map(s =>
+        `<button type="button" class="chip" data-status="${s}" aria-pressed="${st.status === s}">${s || 'All'} <span class="chip__count">${count(s)}</span></button>`).join('');
+      const items = mine.filter(c => !st.status || c.status === st.status);
+      $('#m-list', root).innerHTML = items.length ? items.map(c => `
+        <article class="contrib contrib--${c.status.toLowerCase()}">
+          <div class="contrib__main">
+            <div class="card__meta"><span class="tag tag--gold">${esc(CONTRIB_TYPES[c.type])}</span><span class="tag">${esc(categoryLabel(c.type, c.category))}</span></div>
+            <h3>${esc(c.title)}</h3>
+            <p class="muted">Submitted ${esc(fmtDate(c.createdAt))}${c.reviewedAt ? ` · Reviewed ${esc(fmtDate(c.reviewedAt))}` : ''}</p>
+            ${c.status === 'Rejected' ? `<div class="reason"><strong>Reason for rejection</strong><p>${esc(c.rejectionReason || 'No reason given.')}</p></div>` : ''}
+            ${c.status === 'Approved' ? `<p class="success-text">Published to ${{ vocabulary: 'Wika', culture: 'Kultura', history: 'Kasaysayan' }[c.type]}. Salamat!</p>` : ''}
+          </div>
+          <div class="contrib__side">
+            ${badge(c.status)}
+            <button type="button" class="btn btn--ghost btn--small" data-view="${c.id}">View</button>
+            ${c.status === 'Pending' ? `<button type="button" class="btn btn--ghost btn--small btn--danger-text" data-withdraw="${c.id}">Withdraw</button>` : ''}
+          </div>
+        </article>`).join('')
+        : emptyState(st.status ? `No ${st.status.toLowerCase()} contributions` : 'No contributions yet',
+          'Share a Maranao word, tradition or story with the community.', '<a class="btn btn--primary" href="#/contribute">Make a contribution</a>');
+    };
+
+    root.addEventListener('click', async e => {
+      const chip = e.target.closest('[data-status]');
+      if (chip) { st.status = chip.dataset.status; draw(); return; }
+      const v = e.target.closest('[data-view]');
+      if (v) {
+        const c = Store.byId('contributions', v.dataset.view);
+        openModal({ title: c.title, wide: !!c.image, body: contributionDetailHTML(c, false) });
+        return;
+      }
+      const w = e.target.closest('[data-withdraw]');
+      if (w && await confirmDialog({ title: 'Withdraw contribution?', message: 'This pending submission will be removed from the review queue.', confirmText: 'Withdraw', danger: true })) {
+        Store.destroy('contributions', w.dataset.withdraw);
+        toast('Contribution withdrawn.', 'success');
+        draw();
+      }
+    });
+    draw();
+  }
+
+  /* ---------- Profile ---------- */
+  function viewProfile(root, user) {
+    const mine = Store.all('contributions').filter(c => c.userId === user.id);
+    const n = s => mine.filter(c => c.status === s).length;
+    root.innerHTML = `
+      ${pageHeader('Account', 'User Profile', 'Manage your account information.')}
+      <div class="profile-layout">
+        <aside class="panel profile-card">
+          <span class="avatar avatar--lg" aria-hidden="true">${esc(initials(user.name))}</span>
+          <h2>${esc(user.name)}</h2>
+          <p class="muted">${esc(user.email)}</p>
+          ${badge(user.role === 'admin' ? 'admin' : 'user')}
+          ${dl([['Affiliation', user.affiliation], ['Member since', fmtDate(user.createdAt, false)], ['Last login', fmtDate(user.lastLoginAt)]])}
+          <div class="mini-stats">
+            <div><strong>${mine.length}</strong><span>Submitted</span></div>
+            <div><strong>${n('Approved')}</strong><span>Approved</span></div>
+            <div><strong>${n('Pending')}</strong><span>Pending</span></div>
+          </div>
+        </aside>
+        <div class="stack">
+          <form id="p-form" class="panel form form--grid" novalidate>
+            <h2 class="panel__title field--full">Basic information</h2>
+            ${fieldsHTML([
+              { name: 'name', label: 'Display name', required: true, autocomplete: 'name' },
+              { name: 'email', label: 'Email', type: 'email', required: true, autocomplete: 'email' },
+              { name: 'affiliation', label: 'Affiliation', full: true, placeholder: 'School, community or organization' },
+              { name: 'bio', label: 'Short bio', type: 'textarea', rows: 3 }
+            ], user, 'p')}
+            <div class="form__actions field--full"><button type="submit" class="btn btn--primary">Save changes</button></div>
+          </form>
+          <form id="pw-form" class="panel form form--grid" novalidate>
+            <h2 class="panel__title field--full">Change password</h2>
+            <div class="field field--full"><label for="pw-cur">Current password</label><input id="pw-cur" name="current" type="password" autocomplete="current-password" required></div>
+            <div class="field"><label for="pw-new">New password</label><input id="pw-new" name="next" type="password" autocomplete="new-password" minlength="6" required></div>
+            <div class="field"><label for="pw-conf">Confirm new password</label><input id="pw-conf" name="confirm" type="password" autocomplete="new-password" required></div>
+            <div class="form__actions field--full"><button type="submit" class="btn btn--ghost">Update password</button></div>
+          </form>
+        </div>
+      </div>`;
+
+    $('#p-form', root).addEventListener('submit', e => {
+      e.preventDefault();
+      try {
+        const d = readFields(e.target, [{ name: 'name', required: true }, { name: 'email', required: true }, { name: 'affiliation' }, { name: 'bio' }]);
+        d.email = d.email.toLowerCase();
+        if (!Auth.EMAIL_RE.test(d.email)) throw new Error('Please enter a valid email address.');
+        const other = Auth.findByEmail(d.email);
+        if (other && other.id !== user.id) throw new Error('That email is already used by another account.');
+        Store.update('users', user.id, d);
+        toast('Profile updated.', 'success');
+        render();
+      } catch (ex) { toast(ex.message, 'error'); }
+    });
+
+    $('#pw-form', root).addEventListener('submit', async e => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        if (f.next.value !== f.confirm.value) throw new Error('New passwords do not match.');
+        await Auth.changePassword(Store.byId('users', user.id), f.current.value, f.next.value);
+        f.reset();
+        toast('Password updated.', 'success');
+      } catch (ex) { toast(ex.message, 'error'); }
+    });
+  }
+
+  /* =====================================================================
+     Administrator views
+     ===================================================================== */
+  function viewDashboard(root) {
+    const con = Store.all('contributions');
+    const users = Store.all('users');
+    const cnt = s => con.filter(c => c.status === s).length;
+    const cards = [
+      ['Vocabulary entries', Store.all('vocab').length, '/admin/language', 'ا'],
+      ['Cultural items', Store.all('culture').length, '/admin/culture', '❋'],
+      ['Historical entries', Store.all('history').length, '/admin/history', '☾'],
+      ['Timeline events', Store.all('timeline').length, '/admin/history', '⟟'],
+      ['Pending contributions', cnt('Pending'), '/admin/contributions', '◷', 'pending'],
+      ['Approved contributions', cnt('Approved'), '/admin/contributions', '✓', 'approved'],
+      ['Rejected contributions', cnt('Rejected'), '/admin/contributions', '✕', 'rejected'],
+      ['Registered users', users.length, '/admin/users', '◉']
+    ];
+    const pending = con.filter(c => c.status === 'Pending').sort(byNewest).slice(0, 5);
+    root.innerHTML = `
+      ${pageHeader('Administrator', 'Dashboard', 'An overview of SKAMI content, contributions and community.')}
+      <div class="grid grid--4 summary">
+        ${cards.map(([l, n, p, i, tone]) => `
+          <a class="summary-card ${tone ? 'summary-card--' + tone : ''}" href="#${p}">
+            <span class="summary-card__icon" aria-hidden="true">${i}</span>
+            <span class="summary-card__num">${n}</span>
+            <span class="summary-card__label">${esc(l)}</span>
+          </a>`).join('')}
+      </div>
+      <div class="split">
+        <section class="panel">
+          <div class="panel__head"><h2 class="panel__title">Awaiting review</h2><a class="link-arrow" href="#/admin/contributions">Open queue</a></div>
+          ${pending.length ? `<ul class="list">${pending.map(c => {
+            const u = Store.byId('users', c.userId);
+            return `<li><div><strong>${esc(c.title)}</strong><span class="muted"> · ${esc(CONTRIB_TYPES[c.type])}</span>
+              <br><small class="muted">by ${esc(u ? u.name : 'Deleted user')} · ${esc(fmtDate(c.createdAt))}</small></div>${badge(c.status)}</li>`;
+          }).join('')}</ul>` : emptyState('Queue is clear', 'No contributions are waiting for review.')}
+        </section>
+        <section class="panel">
+          <div class="panel__head"><h2 class="panel__title">Newest members</h2><a class="link-arrow" href="#/admin/users">Manage users</a></div>
+          <ul class="list">${users.slice().sort(byNewest).slice(0, 5).map(u => `
+            <li><div><strong>${esc(u.name)}</strong><br><small class="muted">${esc(u.email)} · joined ${esc(fmtDate(u.createdAt, false))}</small></div>${badge(u.role)}</li>`).join('')}</ul>
+        </section>
+      </div>`;
+  }
+
+  /* ---------- Visitor Analytics ---------- */
+  function viewAnalytics(root) {
+    const a = Store.analytics();
+    const users = Store.all('users');
+    const now = Date.now();
+    const week = a.logins.filter(l => now - new Date(l.at) < 7 * 864e5).length;
+    const unique = new Set(a.logins.map(l => l.userId)).size;
+    const visits = Object.entries(a.visits).sort((x, y) => y[1] - x[1]);
+    const totalVisits = visits.reduce((s, [, n]) => s + n, 0);
+
+    // Logins per day, last 14 days
+    const days = [];
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(now - i * 864e5);
+      const key = d.toISOString().slice(0, 10);
+      days.push({ key, label: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+        n: a.logins.filter(l => l.at.slice(0, 10) === key).length });
+    }
+    const maxDay = Math.max(1, ...days.map(d => d.n));
+    const maxVisit = Math.max(1, ...visits.map(v => v[1]));
+    const recent = a.logins.slice().reverse().slice(0, 12);
+
+    root.innerHTML = `
+      ${pageHeader('Administrator', 'Visitor Analytics', 'Registered users, login sessions and section visits recorded in this browser.')}
+      <div class="grid grid--4 summary">
+        ${[['Registered users', users.length], ['Login sessions (all time)', a.logins.length], ['Logins in last 7 days', week], ['Section visits', totalVisits]]
+          .map(([l, n]) => `<div class="summary-card"><span class="summary-card__num">${n}</span><span class="summary-card__label">${l}</span></div>`).join('')}
+      </div>
+
+      <div class="split">
+        <section class="panel" aria-labelledby="chart-visits">
+          <h2 class="panel__title" id="chart-visits">Section visits</h2>
+          ${visits.length ? `
+            <ul class="hbars" role="list">
+              ${visits.map(([name, n]) => `
+                <li class="hbars__row" tabindex="0" data-tip="${esc(name)}: ${n} visit${n === 1 ? '' : 's'} (${Math.round(n / totalVisits * 100)}%)">
+                  <span class="hbars__label">${esc(name)}</span>
+                  <span class="hbars__track"><span class="hbars__bar" style="width:${Math.max(2, n / maxVisit * 100)}%"></span></span>
+                  <span class="hbars__value">${n}</span>
+                </li>`).join('')}
+            </ul>` : emptyState('No visits recorded yet', 'Visits are counted as people open each module.')}
+        </section>
+
+        <section class="panel" aria-labelledby="chart-logins">
+          <h2 class="panel__title" id="chart-logins">Logins per day <small class="muted">(last 14 days)</small></h2>
+          <div class="vbars" role="img" aria-label="Column chart of logins per day for the last 14 days; see table below for values.">
+            ${days.map((d, i) => `
+              <div class="vbars__col" tabindex="0" data-tip="${esc(d.label)}: ${d.n} login${d.n === 1 ? '' : 's'}">
+                <span class="vbars__bar" style="height:${d.n ? Math.max(4, d.n / maxDay * 100) : 0}%"></span>
+                <span class="vbars__label">${(13 - i) % 2 === 0 ? esc(d.label) : ''}</span>
+              </div>`).join('')}
+            <span class="vbars__max" aria-hidden="true">${maxDay}</span>
+          </div>
+          <details class="table-toggle">
+            <summary>View as table</summary>
+            <table class="table table--compact"><thead><tr><th scope="col">Date</th><th scope="col">Logins</th></tr></thead>
+            <tbody>${days.map(d => `<tr><td>${esc(d.label)}</td><td>${d.n}</td></tr>`).join('')}</tbody></table>
+          </details>
+        </section>
+      </div>
+
+      <section class="panel" aria-labelledby="recent-logins">
+        <h2 class="panel__title" id="recent-logins">Recent login sessions <small class="muted">· ${unique} unique user${unique === 1 ? '' : 's'}</small></h2>
+        ${recent.length ? `<div class="table-wrap"><table class="table">
+          <thead><tr><th scope="col">User</th><th scope="col">Role</th><th scope="col">Logged in</th></tr></thead>
+          <tbody>${recent.map(l => {
+            const u = users.find(x => x.id === l.userId);
+            return `<tr><td>${esc(u ? u.name : 'Deleted user')}<br><small class="muted">${esc(u ? u.email : '')}</small></td><td>${u ? badge(u.role) : '—'}</td><td>${esc(fmtDate(l.at))}</td></tr>`;
+          }).join('')}</tbody></table></div>` : emptyState('No logins recorded yet', '')}
+      </section>`;
+  }
+
+  /* ---------- Generic CRUD panel ---------- */
+  function crudPanel(host, cfg) {
+    const st = state.crud[cfg.key] = state.crud[cfg.key] || { q: '', filter: '' };
+    host.innerHTML = `
+      <div class="crud">
+        <div class="crud__bar">
+          ${searchControl(cfg.key + '-q', 'Search ' + cfg.noun + 's', st.q, `Search ${cfg.noun}s…`)}
+          ${cfg.filter ? selectControl(cfg.key + '-f', cfg.filter.label, cfg.filter.options, st.filter) : ''}
+          <button type="button" class="btn btn--primary" data-add>＋ Add ${esc(cfg.noun)}</button>
+        </div>
+        <p class="results-count" data-count aria-live="polite"></p>
+        <div class="table-wrap" data-table></div>
+      </div>`;
+
+    const draw = () => {
+      const q = norm(st.q);
+      const items = Store.all(cfg.collection).filter(x =>
+        matches(x, cfg.searchKeys, q) && (!cfg.filter || !st.filter || x[cfg.filter.key] === st.filter));
+      $('[data-count]', host).textContent = `${items.length} ${cfg.noun}${items.length === 1 ? '' : 's'}`;
+      $('[data-table]', host).innerHTML = items.length ? `
+        <table class="table">
+          <thead><tr>${cfg.columns.map(c => `<th scope="col">${esc(c.label)}</th>`).join('')}<th scope="col" class="t-right">Actions</th></tr></thead>
+          <tbody>${items.map(x => `<tr>
+            ${cfg.columns.map((c, i) => `<td data-label="${esc(c.label)}">${i === 0 ? `<strong>${c.render(x)}</strong>` : c.render(x)}</td>`).join('')}
+            <td class="t-right t-actions">
+              <button type="button" class="btn btn--ghost btn--small" data-edit="${x.id}" aria-label="Edit ${esc(x[cfg.titleKey])}">Edit</button>
+              <button type="button" class="btn btn--ghost btn--small btn--danger-text" data-del="${x.id}" aria-label="Delete ${esc(x[cfg.titleKey])}">Delete</button>
+            </td></tr>`).join('')}
+          </tbody>
+        </table>` : emptyState(`No ${cfg.noun}s found`, st.q || st.filter ? 'Try clearing the search or filter.' : `Add the first ${cfg.noun}.`);
+    };
+
+    const openForm = (item) => {
+      const editing = !!item;
+      const body = document.createElement('form');
+      body.className = 'form form--grid';
+      body.id = 'crud-form';
+      body.noValidate = true;
+      body.innerHTML = fieldsHTML(cfg.schema, item || cfg.defaults || {}, 'm');
+      wireFileFields(body);
+      openModal({
+        title: `${editing ? 'Edit' : 'Add'} ${cfg.noun}`, body, wide: true,
+        footer: `<button type="button" class="btn btn--ghost" data-close>Cancel</button>
+                 <button type="submit" form="crud-form" class="btn btn--primary">${editing ? 'Save changes' : 'Add ' + esc(cfg.noun)}</button>`
+      });
+      body.addEventListener('submit', e => {
+        e.preventDefault();
+        try {
+          const d = readFields(body, cfg.schema);
+          if (editing) Store.update(cfg.collection, item.id, d); else Store.insert(cfg.collection, d);
+          closeModal();
+          toast(`${cap(cfg.noun)} ${editing ? 'updated' : 'added'}.`, 'success');
+          draw();
+        } catch (ex) { toast(ex.message, 'error'); }
+      });
+    };
+
+    host.addEventListener('click', async e => {
+      if (e.target.closest('[data-add]')) return openForm(null);
+      const ed = e.target.closest('[data-edit]');
+      if (ed) return openForm(Store.byId(cfg.collection, ed.dataset.edit));
+      const del = e.target.closest('[data-del]');
+      if (del) {
+        const item = Store.byId(cfg.collection, del.dataset.del);
+        if (await confirmDialog({ title: `Delete ${cfg.noun}?`, message: `“${item[cfg.titleKey]}” will be permanently removed.`, confirmText: 'Delete', danger: true })) {
+          Store.destroy(cfg.collection, item.id);
+          toast(`${cap(cfg.noun)} deleted.`, 'success');
+          draw();
+        }
+      }
+    });
+    bindFilters(host, st, { [cfg.key + '-q']: 'q', [cfg.key + '-f']: 'filter' }, draw);
+    draw();
+  }
+
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+  function viewAdminLanguage(root) {
+    root.innerHTML = pageHeader('Content', 'Language Management', 'Create, update and delete Maranao vocabulary entries.') + '<div id="crud"></div>';
+    crudPanel($('#crud', root), {
+      key: 'vocab', collection: 'vocab', noun: 'word', titleKey: 'word', schema: SCHEMA.vocab,
+      defaults: { context: 'General' },
+      searchKeys: ['word', 'filipino', 'english', 'meaning'],
+      filter: { key: 'category', label: 'Category', options: C.vocabCategory },
+      columns: [
+        { label: 'Maranao', render: x => esc(x.word) },
+        { label: 'Filipino', render: x => esc(x.filipino) },
+        { label: 'English', render: x => esc(x.english) },
+        { label: 'Category', render: x => `${esc(x.category)}<br><small class="muted">${esc(x.pos)} · ${esc(x.context)}</small>` }
+      ]
+    });
+  }
+
+  function viewAdminCulture(root) {
+    root.innerHTML = pageHeader('Content', 'Cultural Content Management', 'Manage Cultural Heritage Gallery entries across all categories.') + '<div id="crud"></div>';
+    crudPanel($('#crud', root), {
+      key: 'culture', collection: 'culture', noun: 'item', titleKey: 'name', schema: SCHEMA.culture,
+      searchKeys: ['name', 'subtype', 'description', 'significance'],
+      filter: { key: 'category', label: 'Category', options: entries(C.culture) },
+      columns: [
+        { label: 'Name', render: x => `<span class="t-thumb">${x.image ? `<img src="${esc(x.image)}" alt="">` : art(x.category, x.name)}</span>${esc(x.name)}` },
+        { label: 'Category', render: x => esc(C.culture[x.category] || x.category) },
+        { label: 'Type', render: x => esc(x.subtype || '—') },
+        { label: 'Updated', render: x => esc(fmtDate(x.updatedAt, false)) }
+      ]
+    });
+  }
+
+  function viewAdminHistory(root) {
+    root.innerHTML = `${pageHeader('Content', 'History Management', 'Manage historical records, personalities, oral traditions and timeline events.')}
+      <div class="tabs" role="tablist" aria-label="History content">
+        <button type="button" role="tab" class="tab is-active" aria-selected="true" aria-controls="crud" data-tab="history">Records & topics</button>
+        <button type="button" role="tab" class="tab" aria-selected="false" aria-controls="crud" data-tab="timeline">Timeline events</button>
+      </div>
+      <div id="crud" role="tabpanel"></div>`;
+    const host = () => {
+      // Replace the host so listeners from the previous panel are dropped.
+      const old = $('#crud', root), fresh = old.cloneNode(false);
+      old.replaceWith(fresh);
+      return fresh;
+    };
+    const show = tab => {
+      $$('[data-tab]', root).forEach(t => { const on = t.dataset.tab === tab; t.classList.toggle('is-active', on); t.setAttribute('aria-selected', String(on)); });
+      if (tab === 'history') {
+        crudPanel(host(), {
+          key: 'history', collection: 'history', noun: 'record', titleKey: 'title', schema: SCHEMA.history,
+          searchKeys: ['title', 'summary', 'details', 'period'],
+          filter: { key: 'section', label: 'Section', options: entries(C.history) },
+          columns: [
+            { label: 'Title', render: x => esc(x.title) },
+            { label: 'Section', render: x => esc(C.history[x.section] || x.section) },
+            { label: 'Period', render: x => esc(x.period || '—') },
+            { label: 'Summary', render: x => `<span class="muted">${esc(truncate(x.summary, 80))}</span>` }
+          ]
+        });
+      } else {
+        crudPanel(host(), {
+          key: 'timeline', collection: 'timeline', noun: 'event', titleKey: 'title', schema: SCHEMA.timeline,
+          defaults: { status: 'Needs local verification' },
+          searchKeys: ['title', 'date', 'description'],
+          filter: { key: 'status', label: 'Status', options: C.timelineStatus },
+          columns: [
+            { label: 'Event', render: x => esc(x.title) },
+            { label: 'Date / era', render: x => esc(x.date) },
+            { label: 'Status', render: x => `<span class="badge ${x.status === 'Widely documented' ? 'badge--approved' : 'badge--pending'}">${esc(x.status)}</span>` }
+          ]
+        });
+      }
+    };
+    root.addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (t) show(t.dataset.tab); });
+    show('history');
+  }
+
+  /* ---------- Contribution Management ---------- */
+  function publishContribution(c, author) {
+    const p = c.payload || {};
+    const common = { source: c.source, contributedBy: author ? author.name : 'Community member', contributionId: c.id };
+    if (c.type === 'vocabulary') {
+      return Store.insert('vocab', Object.assign({ word: c.title, filipino: p.filipino || '', english: p.english || '', pos: p.pos || 'Noun',
+        category: c.category, context: 'Community', meaning: p.meaning || '', usage: p.usage || '' }, common));
+    }
+    if (c.type === 'culture') {
+      return Store.insert('culture', Object.assign({ category: c.category, name: c.title, subtype: p.subtype || '', description: p.description || '',
+        materials: c.category === 'food' ? '' : (p.materials || ''), ingredients: c.category === 'food' ? (p.materials || '') : '',
+        significance: p.significance || 'To be documented.', image: c.image || '' }, common));
+    }
+    return Store.insert('history', Object.assign({ section: c.category, title: c.title, period: p.period || '',
+      summary: truncate(p.details || '', 220), details: p.details || '' }, common));
+  }
+
+  function viewAdminContributions(root, admin) {
+    const st = state.adminContrib;
+    root.innerHTML = `
+      ${pageHeader('Administrator', 'Contribution Management', 'Review community submissions. Approving publishes the item to its module; rejecting requires a reason the contributor can see.')}
+      <div class="filters">
+        <div class="chips" role="group" aria-label="Filter by status" id="ac-chips"></div>
+        ${selectControl('ac-type', 'Type', entries(CONTRIB_TYPES), st.type, 'All types')}
+      </div>
+      <div id="ac-list" class="stack"></div>`;
+
+    const draw = () => {
+      const all = Store.all('contributions').sort(byNewest);
+      const count = s => all.filter(c => (!s || c.status === s) && (!st.type || c.type === st.type)).length;
+      $('#ac-chips', root).innerHTML = ['Pending', 'Approved', 'Rejected', ''].map(s =>
+        `<button type="button" class="chip" data-status="${s}" aria-pressed="${st.status === s}">${s || 'All'} <span class="chip__count">${count(s)}</span></button>`).join('');
+      const items = all.filter(c => (!st.status || c.status === st.status) && (!st.type || c.type === st.type));
+      $('#ac-list', root).innerHTML = items.length ? items.map(c => {
+        const u = Store.byId('users', c.userId);
+        return `<article class="contrib contrib--${c.status.toLowerCase()}">
+          <div class="contrib__main">
+            <div class="card__meta"><span class="tag tag--gold">${esc(CONTRIB_TYPES[c.type])}</span><span class="tag">${esc(categoryLabel(c.type, c.category))}</span></div>
+            <h3>${esc(c.title)}</h3>
+            <p class="muted">by ${esc(u ? u.name : 'Deleted user')} · ${esc(fmtDate(c.createdAt))}</p>
+            <p>${esc(truncate((c.payload && (c.payload.meaning || c.payload.description || c.payload.details)) || '', 160))}</p>
+            ${c.status === 'Rejected' ? `<div class="reason"><strong>Rejection reason</strong><p>${esc(c.rejectionReason)}</p></div>` : ''}
+          </div>
+          <div class="contrib__side">
+            ${badge(c.status)}
+            <button type="button" class="btn btn--ghost btn--small" data-view="${c.id}">Review</button>
+            ${c.status === 'Pending' ? `
+              <button type="button" class="btn btn--success btn--small" data-approve="${c.id}">Approve</button>
+              <button type="button" class="btn btn--ghost btn--small btn--danger-text" data-reject="${c.id}">Reject</button>` : ''}
+          </div>
+        </article>`;
+      }).join('') : emptyState(st.status === 'Pending' ? 'Queue is clear' : 'No contributions here', 'Nothing matches this filter.');
+    };
+
+    const approve = async id => {
+      const c = Store.byId('contributions', id);
+      if (!c || c.status !== 'Pending') return;
+      const ok = await confirmDialog({ title: 'Approve and publish?', message: `“${c.title}” will be published to ${{ vocabulary: 'Wika (Language)', culture: 'Kultura (Gallery)', history: 'Kasaysayan (History)' }[c.type]}.`, confirmText: 'Approve & publish' });
+      if (!ok) return;
+      try {
+        const rec = publishContribution(c, Store.byId('users', c.userId));
+        Store.update('contributions', id, { status: 'Approved', reviewedAt: new Date().toISOString(), reviewedBy: admin.id, publishedId: rec.id, rejectionReason: '' });
+        toast(`Approved and published “${c.title}”.`, 'success');
+      } catch (ex) { toast(ex.message, 'error'); }
+      renderChrome(admin, currentPath());
+      draw();
+    };
+
+    const reject = async id => {
+      const c = Store.byId('contributions', id);
+      if (!c || c.status !== 'Pending') return;
+      const reason = await confirmDialog({ title: 'Reject contribution', message: `Explain why “${c.title}” is being rejected. The contributor will see this reason.`,
+        confirmText: 'Reject', danger: true, input: { label: 'Rejection reason', required: true, placeholder: 'e.g., Please add a source or verify the spelling with an elder.' } });
+      if (!reason) return;
+      Store.update('contributions', id, { status: 'Rejected', reviewedAt: new Date().toISOString(), reviewedBy: admin.id, rejectionReason: reason });
+      toast(`Rejected “${c.title}”.`, 'success');
+      renderChrome(admin, currentPath());
+      draw();
+    };
+
+    root.addEventListener('click', e => {
+      const chip = e.target.closest('[data-status]');
+      if (chip) { st.status = chip.dataset.status; draw(); return; }
+      const v = e.target.closest('[data-view]');
+      if (v) {
+        const c = Store.byId('contributions', v.dataset.view);
+        openModal({
+          title: `Review: ${c.title}`, wide: true, body: contributionDetailHTML(c, true),
+          footer: c.status === 'Pending' ? `<button type="button" class="btn btn--ghost btn--danger-text" data-reject="${c.id}">Reject</button>
+            <button type="button" class="btn btn--success" data-approve="${c.id}">Approve & publish</button>` : '<button type="button" class="btn btn--ghost" data-close>Close</button>'
+        });
+        return;
+      }
+      const ap = e.target.closest('[data-approve]'); if (ap) approve(ap.dataset.approve);
+      const rj = e.target.closest('[data-reject]'); if (rj) reject(rj.dataset.reject);
+    });
+    // Buttons inside the review modal live outside `root`.
+    const modalHandler = e => {
+      const ap = e.target.closest('#modal [data-approve]'); if (ap) approve(ap.dataset.approve);
+      const rj = e.target.closest('#modal [data-reject]'); if (rj) reject(rj.dataset.reject);
+    };
+    document.removeEventListener('click', S._modalContribHandler || (() => {}));
+    S._modalContribHandler = modalHandler;
+    document.addEventListener('click', modalHandler);
+    $('#ac-type', root).addEventListener('change', e => { st.type = e.target.value; draw(); });
+    draw();
+  }
+
+  /* ---------- User Management ---------- */
+  function viewAdminUsers(root, admin) {
+    let q = '';
+    root.innerHTML = `
+      ${pageHeader('Administrator', 'User Management', 'Registered accounts, roles and access. Passwords are never displayed.',
+        '<button type="button" class="btn btn--ghost btn--danger-text" id="reset-btn">Reset demo data</button>')}
+      ${filterBar(searchControl('u-q', 'Search users', '', 'Search by name or email…'))}
+      <div class="table-wrap" id="u-table"></div>`;
+
+    const draw = () => {
+      const con = Store.all('contributions');
+      const users = Store.all('users').map(Auth.publicUser)
+        .filter(u => !q || norm(u.name + ' ' + u.email).includes(q)).sort(byNewest);
+      $('#u-table', root).innerHTML = users.length ? `<table class="table">
+        <thead><tr><th scope="col">User</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Joined</th><th scope="col">Last login</th><th scope="col">Contributions</th><th scope="col" class="t-right">Actions</th></tr></thead>
+        <tbody>${users.map(u => {
+          const self = u.id === admin.id;
+          return `<tr>
+            <td data-label="User"><strong>${esc(u.name)}</strong>${self ? ' <span class="tag">You</span>' : ''}<br><small class="muted">${esc(u.email)}</small></td>
+            <td data-label="Role">${badge(u.role)}</td>
+            <td data-label="Status">${badge(u.status)}</td>
+            <td data-label="Joined">${esc(fmtDate(u.createdAt, false))}</td>
+            <td data-label="Last login">${esc(fmtDate(u.lastLoginAt))}</td>
+            <td data-label="Contributions">${con.filter(c => c.userId === u.id).length}</td>
+            <td class="t-right t-actions">${self ? '<span class="muted">—</span>' : `
+              <button type="button" class="btn btn--ghost btn--small" data-role="${u.id}">${u.role === 'admin' ? 'Make user' : 'Make admin'}</button>
+              <button type="button" class="btn btn--ghost btn--small ${u.status === 'active' ? 'btn--danger-text' : ''}" data-status="${u.id}">${u.status === 'active' ? 'Suspend' : 'Activate'}</button>`}
+            </td></tr>`;
+        }).join('')}</tbody></table>` : emptyState('No users found', 'Try another search.');
+    };
+
+    $('#u-q', root).addEventListener('input', debounce(e => { q = norm(e.target.value); draw(); }, 150));
+    root.addEventListener('click', async e => {
+      const s = e.target.closest('[data-status]');
+      if (s) {
+        const u = Store.byId('users', s.dataset.status);
+        const suspend = u.status === 'active';
+        if (await confirmDialog({ title: `${suspend ? 'Suspend' : 'Activate'} ${u.name}?`,
+          message: suspend ? 'This user will be signed out and unable to log in until reactivated.' : 'This user will be able to log in again.',
+          confirmText: suspend ? 'Suspend' : 'Activate', danger: suspend })) {
+          Store.update('users', u.id, { status: suspend ? 'suspended' : 'active' });
+          toast(`${u.name} is now ${suspend ? 'suspended' : 'active'}.`, 'success');
+          draw();
+        }
+        return;
+      }
+      const r = e.target.closest('[data-role]');
+      if (r) {
+        const u = Store.byId('users', r.dataset.role);
+        const next = u.role === 'admin' ? 'user' : 'admin';
+        if (await confirmDialog({ title: 'Change role?', message: `${u.name} will become ${next === 'admin' ? 'an Administrator' : 'a Registered User'}.`, confirmText: 'Change role' })) {
+          Store.update('users', u.id, { role: next });
+          toast(`${u.name} is now ${next === 'admin' ? 'an Administrator' : 'a Registered User'}.`, 'success');
+          draw();
+        }
+        return;
+      }
+      if (e.target.closest('#reset-btn')) {
+        if (await confirmDialog({ title: 'Reset all demo data?', message: 'All content, accounts, contributions and analytics in this browser will be replaced with the original seed data. You will be logged out.', confirmText: 'Reset everything', danger: true })) {
+          await Store.resetAll();
+          toast('Demo data has been reset.', 'success');
+          go('/login');
+        }
+      }
+    });
+    draw();
+  }
+
+  /* =====================================================================
+     Boot
+     ===================================================================== */
+  async function boot() {
+    try {
+      await Store.init();
+    } catch (e) {
+      $('#main').innerHTML = `<div class="container section">${emptyState('Storage unavailable', 'SKAMI needs browser localStorage. Please disable private mode or allow site data, then reload.')}</div>`;
+      return;
+    }
+    $('#menu-toggle').addEventListener('click', () => setMenu(!$('#sidenav').classList.contains('is-open')));
+    $('#scrim').addEventListener('click', () => setMenu(false));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sidenav').classList.contains('is-open')) setMenu(false); });
+    // Keep sessions in sync across tabs (e.g. logout in another tab).
+    window.addEventListener('storage', e => { if (e.key === 'skami_session' || e.key === 'skami_users') render(); });
+    window.addEventListener('hashchange', render);
+    render();
+  }
+
+  document.addEventListener('DOMContentLoaded', boot);
+})(window.SKAMI);
