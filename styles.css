@@ -559,6 +559,26 @@ a.summary-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md)
 .has-sidenav .view > .container { padding-inline: 0; }
 @media (min-width: 1024px) { .has-sidenav .view > .hero { margin: calc(-1 * var(--sp-6)) calc(-1 * var(--sp-6)) 0; } }
 
+/* =========================================================================
+   Dark mode component refinements
+   ========================================================================= */
+[data-theme="dark"] a:hover { color: var(--gold-300); }
+[data-theme="dark"] .link-arrow { color: var(--lake-500); }
+[data-theme="dark"] .btn--primary:hover { background: #234d6d; }
+[data-theme="dark"] .btn--gold { color: #121820; }
+[data-theme="dark"] .btn--gold:hover { color: #121820; }
+[data-theme="dark"] .topbar { border-bottom: 1px solid var(--line); }
+[data-theme="dark"] .scrim { background: rgba(4, 10, 16, .68); }
+[data-theme="dark"] .sidenav__link.is-active { color: var(--ink); }
+[data-theme="dark"] .sidenav__icon { color: var(--lake-500); }
+[data-theme="dark"] .sidenav__link.is-active .sidenav__icon { background: var(--lake-700); color: var(--gold-300); }
+[data-theme="dark"] .hero { background: var(--okir), linear-gradient(160deg, #0b141c, #132c40 60%, #183a52); color: var(--ink); }
+[data-theme="dark"] .hero h1 { color: var(--ink); }
+[data-theme="dark"] .hero__lede { color: var(--ink-2); }
+[data-theme="dark"] .stat__num { color: var(--lake-500); }
+[data-theme="dark"] .word-day { background: var(--okir), #101e2b; border: 1px solid var(--line); color: var(--ink); }
+[data-theme="dark"] .word-day__word { color: var(--ink); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
