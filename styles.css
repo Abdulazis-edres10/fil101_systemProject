@@ -601,6 +601,17 @@ a.summary-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md)
 [data-theme="dark"] .auth__intro h2 { color: var(--ink); }
 [data-theme="dark"] .auth__intro p { color: var(--ink-2); }
 [data-theme="dark"] .demo__label { color: var(--gold-300); }
+[data-theme="dark"] .timeline__dot { background: var(--lake-500); box-shadow: 0 0 0 2px var(--lake-500); }
+[data-theme="dark"] .mini-stats strong { color: var(--lake-500); }
+[data-theme="dark"] .summary-card__num { color: var(--ink); }
+[data-theme="dark"] [data-tip]:hover::after,
+[data-theme="dark"] [data-tip]:focus-visible::after { background: #0b141c; color: var(--ink); border: 1px solid var(--line); }
+[data-theme="dark"] .hbars__row:hover .hbars__bar,
+[data-theme="dark"] .vbars__col:hover .vbars__bar { background: var(--gold-300); }
+[data-theme="dark"] .vbars {
+  background: repeating-linear-gradient(to top, transparent 0, transparent calc(25% - 1px), rgba(138, 157, 173, .15) calc(25% - 1px), rgba(138, 157, 173, .15) 25%) 0 0 / 100% calc(100% - 26px) no-repeat;
+}
+[data-theme="dark"] .vbars__col:hover { background: rgba(110, 168, 204, .10); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
