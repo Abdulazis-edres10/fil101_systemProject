@@ -578,6 +578,15 @@ a.summary-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md)
 [data-theme="dark"] .stat__num { color: var(--lake-500); }
 [data-theme="dark"] .word-day { background: var(--okir), #101e2b; border: 1px solid var(--line); color: var(--ink); }
 [data-theme="dark"] .word-day__word { color: var(--ink); }
+[data-theme="dark"] .tag--gold { color: var(--gold-300); }
+[data-theme="dark"] .badge--admin { color: var(--lake-500); }
+[data-theme="dark"] .card--word .word { color: var(--gold-300); }
+[data-theme="dark"] .chip[aria-pressed="true"] { border-color: var(--lake-500); color: var(--ink); }
+[data-theme="dark"] .tab.is-active { color: var(--ink); }
+[data-theme="dark"] .modal { border: 1px solid var(--line); }
+[data-theme="dark"] .modal::backdrop { background: rgba(4, 10, 16, .72); }
+[data-theme="dark"] .toast { background: #172736; color: var(--ink); border: 1px solid var(--line); }
+[data-theme="dark"] .toast--error { background: #3b141c; border-color: rgba(217, 92, 108, .4); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
