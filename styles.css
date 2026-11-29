@@ -587,6 +587,20 @@ a.summary-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md)
 [data-theme="dark"] .modal::backdrop { background: rgba(4, 10, 16, .72); }
 [data-theme="dark"] .toast { background: #172736; color: var(--ink); border: 1px solid var(--line); }
 [data-theme="dark"] .toast--error { background: #3b141c; border-color: rgba(217, 92, 108, .4); }
+[data-theme="dark"] input,
+[data-theme="dark"] select,
+[data-theme="dark"] textarea { background: #0f1a24; color: var(--ink); }
+[data-theme="dark"] input::placeholder,
+[data-theme="dark"] textarea::placeholder { color: var(--muted); }
+[data-theme="dark"] select { background: #0f1a24 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23b8c7d4' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat right .8rem center; }
+[data-theme="dark"] input[type=file] { background: #0f1a24; }
+[data-theme="dark"] .field--invalid input,
+[data-theme="dark"] .field--invalid select,
+[data-theme="dark"] .field--invalid textarea { background: rgba(217, 92, 108, .12); }
+[data-theme="dark"] .auth__intro { background: var(--okir), linear-gradient(170deg, #0b141c, #152f44); color: var(--ink); }
+[data-theme="dark"] .auth__intro h2 { color: var(--ink); }
+[data-theme="dark"] .auth__intro p { color: var(--ink-2); }
+[data-theme="dark"] .demo__label { color: var(--gold-300); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
