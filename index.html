@@ -3,41 +3,76 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="SKAMI — MARANAO Digital Heritage Discovery and Preservation System">
-  <meta name="theme-color" content="#173f5f">
-  <title>SKAMI — Maranao Digital Heritage</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23173f5f'/%3E%3Cpath d='M10 44 C 20 24, 30 52, 38 34 S 52 22, 56 30' fill='none' stroke='%23e4b45a' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <meta name="description" content="LAYAG — Sailing Sama Dilaut Heritage Into the Digital Age. A web-based digital heritage discovery and preservation system for the Sama Dilaut, also commonly known as Badjao or Bajau.">
+  <meta name="theme-color" content="#422B20">
+  <title>LAYAG — Sama Dilaut Digital Heritage</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%236B1D14'/%3E%3Cpath d='M30 10 L30 42 L11 42 Z' fill='%23D4A02A'/%3E%3Cpath d='M34 18 L51 42 L34 42 Z' fill='%23F0D58A'/%3E%3Cpath d='M8 47h48l-7 8H15z' fill='%23D4A02A'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Fraunces:opsz,wght@9..144,500..700&display=swap">
+  <link rel="preload" as="image" href="assets/hero.jpg">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
 
   <header class="topbar" id="topbar">
-    <div class="malong-band" aria-hidden="true"></div>
     <div class="topbar__inner">
-      <button type="button" class="icon-btn topbar__menu" id="menu-toggle" aria-label="Open navigation menu" aria-expanded="false" aria-controls="sidenav" hidden>☰</button>
-      <a class="brand" href="#/" aria-label="SKAMI home">
-        <span class="brand__mark" aria-hidden="true">
-          <svg viewBox="0 0 40 40"><path d="M5 28 C 12 14, 18 34, 23 22 S 33 12, 36 19" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><circle cx="23" cy="22" r="2.6" fill="currentColor"/></svg>
-        </span>
-        <span class="brand__text"><strong>SKAMI</strong><small>Maranao Digital Heritage</small></span>
+      <button type="button" class="icon-btn topbar__menu" id="menu-toggle" aria-label="Open navigation menu" aria-expanded="false" aria-controls="sidenav" hidden>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+        </svg>
+      </button>
+      <a class="brand" href="#/" aria-label="LAYAG home">
+        <img class="brand__logo" src="assets/logo.png" alt="" width="1000" height="500" aria-hidden="true">
+        <span class="brand__wordmark" hidden>LAYAG</span>
+        <span class="brand__divider" aria-hidden="true"></span>
+        <span class="brand__tagline">Sailing Sama Dilaut Heritage Into the Digital Age</span>
+        <span class="brand__text"><strong>LAYAG</strong><small>Sama Dilaut Digital Heritage</small></span>
       </a>
+      <nav class="landing-nav" id="landing-nav" aria-label="Main" hidden>
+        <a href="#/wika" class="landing-nav__link" data-landing-nav="explore">Explore</a>
+        <a href="#about" class="landing-nav__link" data-landing-nav="about">About</a>
+        <a href="#features" class="landing-nav__link" data-landing-nav="features">Features</a>
+      </nav>
       <nav class="topnav" id="topnav" aria-label="Account"></nav>
+      <button type="button" class="icon-btn landing-menu-btn" id="landing-menu-toggle" aria-label="Open main navigation menu" aria-expanded="false" aria-controls="landing-drawer" hidden>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+        </svg>
+      </button>
     </div>
+    <div class="brand-band" aria-hidden="true"></div>
   </header>
+
+  <div class="landing-drawer" id="landing-drawer" role="dialog" aria-modal="true" aria-label="Main navigation" hidden>
+    <div class="landing-drawer__head">
+      <a class="brand brand--drawer" href="#/" aria-label="LAYAG home">
+        <img class="brand__logo brand__logo--drawer" src="assets/logo.png" alt="" width="1000" height="500" aria-hidden="true">
+        <span class="brand__wordmark" hidden>LAYAG</span>
+      </a>
+      <button type="button" class="icon-btn landing-drawer__close" id="landing-drawer-close" aria-label="Close navigation menu">✕</button>
+    </div>
+    <nav class="landing-drawer__nav" aria-label="Main">
+      <a href="#/wika" class="landing-drawer__link" data-landing-nav="explore">Explore</a>
+      <a href="#about" class="landing-drawer__link" data-landing-nav="about">About</a>
+      <a href="#features" class="landing-drawer__link" data-landing-nav="features">Features</a>
+    </nav>
+    <div class="landing-drawer__actions" id="landing-drawer-actions"></div>
+  </div>
 
   <div class="shell" id="shell">
     <nav class="sidenav" id="sidenav" aria-label="Main navigation" hidden></nav>
     <div class="scrim" id="scrim" hidden></div>
     <main id="main" class="main" tabindex="-1">
-      <div class="loading" role="status">Loading heritage collections…</div>
+      <div class="loading" role="status">Loading LAYAG heritage collections…</div>
     </main>
   </div>
 
   <footer class="footer">
     <div class="footer__inner">
-      <p><strong>SKAMI</strong> — MARANAO Digital Heritage Discovery and Preservation System.</p>
-      <p class="footer__note">Seed content is for demonstration. Please verify spellings, translations, dates and recipes with Maranao elders, cultural workers and institutions before public use. All data is stored only in this browser.</p>
+      <p><strong>LAYAG</strong> — Sailing Sama Dilaut Heritage Into the Digital Age. A digital heritage discovery and preservation system for the Sama Dilaut, also commonly known as Badjao or Bajau.</p>
+      <p class="footer__note">Seed content is for demonstration only. Please verify Sinama spellings, translations, dates and practices with Sama Dilaut elders and community members before public use. All data is stored only in this browser.</p>
     </div>
   </footer>
 
