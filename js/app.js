@@ -1332,7 +1332,28 @@
   /* =====================================================================
      Boot
      ===================================================================== */
+  function applyTheme(theme) {
+    const dark = theme === 'dark';
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    const btn = $('#theme-toggle');
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(dark));
+      btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+      btn.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    }
+    const meta = $('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#0b141c' : '#173f5f');
+  }
+
   async function boot() {
+    applyTheme(Store.getTheme());
+    const themeBtn = $('#theme-toggle');
+    if (themeBtn) {
+      themeBtn.addEventListener('click', () => {
+        const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        applyTheme(Store.setTheme(next));
+      });
+    }
     try {
       await Store.init();
     } catch (e) {
@@ -1342,8 +1363,11 @@
     $('#menu-toggle').addEventListener('click', () => setMenu(!$('#sidenav').classList.contains('is-open')));
     $('#scrim').addEventListener('click', () => setMenu(false));
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sidenav').classList.contains('is-open')) setMenu(false); });
-    // Keep sessions in sync across tabs (e.g. logout in another tab).
-    window.addEventListener('storage', e => { if (e.key === 'skami_session' || e.key === 'skami_users') render(); });
+    // Keep sessions and theme in sync across tabs (e.g. logout or theme switch in another tab).
+    window.addEventListener('storage', e => {
+      if (e.key === 'skami_theme') applyTheme(Store.getTheme());
+      if (e.key === 'skami_session' || e.key === 'skami_users') render();
+    });
     window.addEventListener('hashchange', render);
     render();
   }
