@@ -311,21 +311,42 @@
     });
 
     const groups = NAV[user.role === 'admin' ? 'admin' : 'user'];
-    side.innerHTML = groups.map(g => `
-      <div class="sidenav__group">
-        <p class="sidenav__label">${esc(g.group)}</p>
-        <ul>
-          ${g.items.map(it => {
-            const count = it.badge ? it.badge() : 0;
-            const active = it.path === path;
-            return `<li><a href="#${it.path}" class="sidenav__link ${active ? 'is-active' : ''}" ${active ? 'aria-current="page"' : ''}>
-              <span class="sidenav__icon" aria-hidden="true">${it.icon}</span>
-              <span class="sidenav__text"><strong>${esc(it.label)}</strong><small>${esc(it.sub)}</small></span>
-              ${count ? `<span class="count" aria-label="${count} pending">${count}</span>` : ''}
-            </a></li>`;
-          }).join('')}
-        </ul>
-      </div>`).join('');
+    const collapsed = document.body.classList.contains('is-sidebar-collapsed');
+    side.innerHTML = `
+      <div class="sidenav__head">
+        <a href="#/" class="sidenav__brand sidenav__logo-wrap" aria-label="LAYAG home">
+          <span class="sidenav__wordmark">LAYAG</span>
+        </a>
+        <button type="button" class="sidenav__toggle" id="sidebar-collapse" aria-label="${collapsed ? 'Expand sidebar' : 'Collapse sidebar'}" aria-expanded="${String(!collapsed)}" title="${collapsed ? 'Expand sidebar' : 'Collapse sidebar'}">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"/>
+          </svg>
+        </button>
+      </div>
+      <div class="sidenav__body">
+        ${groups.map(g => `
+          <div class="sidenav__group">
+            <p class="sidenav__label">${esc(g.group)}</p>
+            <ul>
+              ${g.items.map(it => {
+                const count = it.badge ? it.badge() : 0;
+                const active = it.path === path;
+                return `<li><a href="#${it.path}" class="sidenav__link ${active ? 'is-active' : ''}" data-nav-label="${esc(it.label)}" data-nav-sub="${esc(it.sub)}" ${active ? 'aria-current="page"' : ''}>
+                  <span class="sidenav__icon" aria-hidden="true">${it.icon}</span>
+                  <span class="sidenav__text"><strong>${esc(it.label)}</strong><small>${esc(it.sub)}</small></span>
+                  ${count ? `<span class="count" aria-label="${count} pending">${count}</span>` : ''}
+                </a></li>`;
+              }).join('')}
+            </ul>
+          </div>`).join('')}
+      </div>`;
+    const collapseBtn = $('#sidebar-collapse');
+    if (collapseBtn) {
+      collapseBtn.addEventListener('click', () => {
+        const next = !document.body.classList.contains('is-sidebar-collapsed');
+        setSidebarCollapsed(next);
+      });
+    }
     side.hidden = false; menuBtn.hidden = false;
     setMenu(false);
   }
@@ -337,6 +358,55 @@
     btn.setAttribute('aria-expanded', String(open));
     btn.setAttribute('aria-label', open ? 'Close navigation menu' : 'Open navigation menu');
     document.body.classList.toggle('menu-open', open);
+  }
+
+  function setSidebarCollapsed(collapsed) {
+    document.body.classList.toggle('is-sidebar-collapsed', collapsed);
+    try { localStorage.setItem('skami_sidebar_collapsed', collapsed ? '1' : '0'); } catch (e) {}
+    const btn = $('#sidebar-collapse');
+    if (btn) {
+      btn.setAttribute('aria-expanded', String(!collapsed));
+      btn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+      btn.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    }
+    const tip = $('#sidenav-tip');
+    if (tip) tip.hidden = true;
+  }
+
+  function initSidebarTooltip() {
+    const side = $('#sidenav');
+    if (!side) return;
+    let tip = $('#sidenav-tip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'sidenav-tip';
+      tip.className = 'sidenav-tip';
+      tip.setAttribute('role', 'tooltip');
+      tip.hidden = true;
+      document.body.appendChild(tip);
+    }
+    const show = link => {
+      if (!document.body.classList.contains('is-sidebar-collapsed') || window.innerWidth < 1024) return;
+      const label = link.dataset.navLabel;
+      if (!label) return;
+      const sub = link.dataset.navSub;
+      tip.innerHTML = `<strong>${esc(label)}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}`;
+      const rect = link.getBoundingClientRect();
+      tip.style.top = `${Math.round(rect.top + rect.height / 2)}px`;
+      tip.style.left = `${Math.round(rect.right + 10)}px`;
+      tip.hidden = false;
+    };
+    const hide = () => { tip.hidden = true; };
+    side.addEventListener('mouseover', e => {
+      const link = e.target.closest('.sidenav__link');
+      if (link) show(link); else hide();
+    });
+    side.addEventListener('mouseleave', hide);
+    side.addEventListener('focusin', e => {
+      const link = e.target.closest('.sidenav__link');
+      if (link) show(link);
+    });
+    side.addEventListener('focusout', hide);
   }
 
   function initials(name) {
@@ -1655,7 +1725,34 @@
   /* =====================================================================
      Boot
      ===================================================================== */
+  function applyTheme(theme) {
+    const dark = theme === 'dark';
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    const btn = $('#theme-toggle');
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(dark));
+      btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+      btn.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    }
+    const meta = $('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#18120e' : '#422B20');
+  }
+
   async function boot() {
+    applyTheme(Store.getTheme());
+    try {
+      if (localStorage.getItem('skami_sidebar_collapsed') === '1') {
+        document.body.classList.add('is-sidebar-collapsed');
+      }
+    } catch (e) {}
+    initSidebarTooltip();
+    const themeBtn = $('#theme-toggle');
+    if (themeBtn) {
+      themeBtn.addEventListener('click', () => {
+        const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        applyTheme(Store.setTheme(next));
+      });
+    }
     try {
       await Store.init();
     } catch (e) {
@@ -1684,7 +1781,6 @@
 
     $('#menu-toggle').addEventListener('click', () => setMenu(!$('#sidenav').classList.contains('is-open')));
     $('#scrim').addEventListener('click', () => setMenu(false));
-
     const landingMenuBtn = $('#landing-menu-toggle');
     const landingDrawer = $('#landing-drawer');
     const landingDrawerClose = $('#landing-drawer-close');
@@ -1740,8 +1836,11 @@
     window.addEventListener('resize', () => {
       if (window.innerWidth >= 768 && landingDrawer && !landingDrawer.hidden) setLandingDrawer(false);
     });
-    // Keep sessions in sync across tabs (e.g. logout in another tab).
-    window.addEventListener('storage', e => { if (e.key === 'skami_session' || e.key === 'skami_users') render(); });
+    // Keep sessions and theme in sync across tabs (e.g. logout or theme switch in another tab).
+    window.addEventListener('storage', e => {
+      if (e.key === 'skami_theme') applyTheme(Store.getTheme());
+      if (e.key === 'skami_session' || e.key === 'skami_users') render();
+    });
     window.addEventListener('hashchange', render);
     render();
   }

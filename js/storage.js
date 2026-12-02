@@ -147,6 +147,23 @@
     await seed();
   }
 
+  /* ---------- Theme preference ---------- */
+  const THEME_KEY = PREFIX + 'theme';
+
+  function getTheme() {
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'dark' || saved === 'light') return saved;
+    } catch (e) { /* ignore storage errors */ }
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+
+  function setTheme(theme) {
+    const next = theme === 'dark' ? 'dark' : 'light';
+    try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* best-effort */ }
+    return next;
+  }
+
   S.Store = { KEYS, uid, read, write, remove, all, byId, insert, update, destroy,
-    analytics, recordLogin, recordVisit, init, resetAll };
+    analytics, recordLogin, recordVisit, init, resetAll, getTheme, setTheme };
 })(window.SKAMI);
