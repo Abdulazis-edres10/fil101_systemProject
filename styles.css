@@ -1436,6 +1436,8 @@ a.summary-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md)
 [data-theme="dark"] .theme-toggle:hover { background: rgba(255, 255, 255, .10); border-color: var(--gold-500); }
 [data-theme="dark"] .scrim { background: rgba(10, 7, 5, .72); }
 [data-theme="dark"] .sidenav__link.is-active { color: var(--ink); }
+[data-theme="dark"] .sidenav__toggle { color: var(--gold-300); border-color: rgba(236, 205, 132, .42); background: rgba(255, 255, 255, .05); }
+[data-theme="dark"] .sidenav__toggle:hover { color: var(--ink); border-color: var(--gold-500); background: rgba(236, 205, 132, .14); }
 [data-theme="dark"] .sidenav__icon { color: var(--gold-300); }
 [data-theme="dark"] .sidenav__link.is-active .sidenav__icon { background: var(--brown-brand); color: var(--gold-300); }
 [data-theme="dark"] .landing-drawer { background: rgba(20, 16, 13, .98); color: var(--ink); border-left: 1px solid var(--line); }
