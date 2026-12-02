@@ -27,11 +27,59 @@
       : { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   }
 
+  const ICONS = {
+    home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M9.5 20v-6h5v6"/>',
+    book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
+    gallery: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+    inbox: '<path d="M4 4h16v12h-4l-2 3h-4l-2-3H4z"/><path d="M4 16v4h16v-4"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5a5 5 0 0 1 5.5 5.5"/>',
+    grid: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>',
+    chart: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M21 20H3"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+    collapse: '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><path d="m14 9-3 3 3 3"/>',
+    expand: '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><path d="m13 9 3 3-3 3"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+    eyeOff: '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/>',
+    check: '<polyline points="20 6 9 17 4 12"/>',
+    close: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+    alert: '<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+    arrowUpRight: '<path d="M7 17 17 7"/><path d="M7 7h10v10"/>',
+    chevronLeft: '<polyline points="15 18 9 12 15 6"/>',
+    chevronRight: '<polyline points="9 18 15 12 9 6"/>'
+  };
+
+  function icon(name, size) {
+    const s = size || 18;
+    return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ICONS.grid}</svg>`;
+  }
+
+  function paginate(items, page, perPage) {
+    const total = items.length;
+    const pages = Math.max(1, Math.ceil(total / perPage));
+    const current = Math.min(Math.max(1, page || 1), pages);
+    const start = (current - 1) * perPage;
+    return { items: items.slice(start, start + perPage), page: current, pages, total };
+  }
+
+  function paginationHTML(p) {
+    if (!p || p.pages <= 1) return '';
+    return `<nav class="pagination" aria-label="Pagination">
+      <button type="button" class="btn btn--ghost btn--small" data-page="${p.page - 1}" ${p.page <= 1 ? 'disabled' : ''}>${icon('chevronLeft', 16)} Prev</button>
+      <span class="pagination__info">Page <strong>${p.page}</strong> of ${p.pages}</span>
+      <button type="button" class="btn btn--ghost btn--small" data-page="${p.page + 1}" ${p.page >= p.pages ? 'disabled' : ''}>Next ${icon('chevronRight', 16)}</button>
+    </nav>`;
+  }
+
   function badge(status) {
     const cls = { Pending: 'badge--pending', Approved: 'badge--approved', Rejected: 'badge--rejected',
       active: 'badge--approved', suspended: 'badge--rejected', admin: 'badge--admin', user: 'badge--neutral' }[status] || 'badge--neutral';
-    const icon = { Pending: '◷', Approved: '✓', Rejected: '✕', active: '●', suspended: '⏸' }[status] || '';
-    return `<span class="badge ${cls}">${icon ? `<span aria-hidden="true">${icon}</span> ` : ''}${esc(String(status).charAt(0).toUpperCase() + String(status).slice(1))}</span>`;
+    return `<span class="badge ${cls}"><span class="badge__dot" aria-hidden="true"></span>${esc(String(status).charAt(0).toUpperCase() + String(status).slice(1))}</span>`;
   }
 
   function truncate(s, n) {
@@ -45,7 +93,7 @@
     const el = document.createElement('div');
     el.className = 'toast toast--' + (type || 'info');
     el.setAttribute('role', type === 'error' ? 'alert' : 'status');
-    el.innerHTML = `<span class="toast__icon" aria-hidden="true">${{ success: '✓', error: '!', info: 'i' }[type || 'info']}</span><span>${esc(message)}</span>`;
+    el.innerHTML = `<span class="toast__icon" aria-hidden="true">${icon({ success: 'check', error: 'alert', info: 'alert' }[type || 'info'], 14)}</span><span>${esc(message)}</span>`;
     host.appendChild(el);
     requestAnimationFrame(() => el.classList.add('is-in'));
     setTimeout(() => { el.classList.remove('is-in'); setTimeout(() => el.remove(), 300); }, type === 'error' ? 5000 : 3200);
@@ -62,7 +110,7 @@
       <div class="modal__inner">
         <header class="modal__head">
           <h2 id="modal-title" class="modal__title">${esc(title)}</h2>
-          <button type="button" class="icon-btn" data-close aria-label="Close dialog">✕</button>
+          <button type="button" class="icon-btn" data-close aria-label="Close dialog">${icon('close', 18)}</button>
         </header>
         <div class="modal__body"></div>
         ${footer ? `<footer class="modal__foot">${footer}</footer>` : ''}
@@ -257,31 +305,27 @@
     });
   }
 
-  /* ---------- Placeholder art (okir-inspired SVG) ---------- */
+  /* ---------- Placeholder art (minimalist Sama Dilaut geometric motif) ---------- */
   const ART_PALETTE = {
-    attire: ['#8c2a3c', '#e3b23c'], food: ['#a8541f', '#f0c96b'], music: ['#1f5c4d', '#e8c26a'],
-    arts: ['#4a2f6b', '#e0a84c'], history: ['#173f5f', '#e4b45a'], vocab: ['#7a3b1d', '#efc66d'], default: ['#173f5f', '#e4b45a']
+    attire: ['#422B20', '#C5A46D'], food: ['#523629', '#E7D9C5'], music: ['#302017', '#C5A46D'],
+    arts: ['#422B20', '#E7D9C5'], history: ['#302017', '#C5A46D'], vocab: ['#422B20', '#C5A46D'], default: ['#302017', '#C5A46D']
   };
-  const ART_GLYPH = { attire: '▤', food: '◍', music: '◉', arts: '❋', history: '☾', vocab: 'Aa' };
+  const ART_ICON = { attire: 'gallery', food: 'plus', music: 'clock', arts: 'gallery', history: 'clock', vocab: 'book' };
 
   function hashStr(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
 
   function art(kind, label) {
     const [bg, fg] = ART_PALETTE[kind] || ART_PALETTE.default;
-    const r = hashStr(label || kind) % 360;
+    const r = hashStr(label || kind) % 5;
+    const shift = r * 14;
+    const path = ICONS[ART_ICON[kind] || 'gallery'];
     return `<svg class="art" viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Decorative placeholder for ${esc(label || kind)}">
       <rect width="320" height="200" fill="${bg}"/>
-      <g fill="none" stroke="${fg}" stroke-opacity=".55" stroke-width="2.2" transform="rotate(${r % 30 - 15} 160 100)">
-        <path d="M-20 150 C 40 90, 90 190, 150 120 S 250 60, 340 110"/>
-        <path d="M-20 170 C 50 120, 100 210, 160 140 S 260 90, 340 140" stroke-opacity=".3"/>
-        <path d="M150 120 c -14 -26 10 -46 28 -32 c 14 11 2 30 -12 22"/>
-        <path d="M90 150 c -10 -20 8 -34 22 -24 c 10 8 1 22 -9 16"/>
-        <path d="M240 82 c -12 -22 9 -40 24 -28 c 12 10 2 26 -10 19"/>
+      <g fill="none" stroke="${fg}" stroke-opacity=".14" stroke-width="1.5">
+        <path d="M0 ${150 - shift / 3} Q 80 ${125 + shift / 3}, 160 150 T 320 150"/>
+        <path d="M0 ${170 - shift / 4} Q 80 ${145 + shift / 4}, 160 170 T 320 170"/>
       </g>
-      <g opacity=".9">
-        <rect y="186" width="320" height="4" fill="${fg}"/><rect y="192" width="320" height="2" fill="#f5ecd9" opacity=".6"/>
-      </g>
-      <text x="24" y="58" font-family="Georgia, serif" font-size="40" fill="${fg}" opacity=".85">${ART_GLYPH[kind] || '❋'}</text>
+      <g transform="translate(26,28) scale(1.65)" fill="none" stroke="${fg}" stroke-opacity=".85" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${path}</g>
     </svg>`;
   }
 
@@ -292,6 +336,6 @@
     </div>`;
   }
 
-  S.UI = { $, $$, esc, debounce, fmtDate, badge, truncate, toast, openModal, closeModal, confirmDialog,
+  S.UI = { $, $$, esc, debounce, fmtDate, icon, paginate, paginationHTML, badge, truncate, toast, openModal, closeModal, confirmDialog,
     optionList, fieldsHTML, wireFileFields, readFields, readImage, art, emptyState };
 })(window.SKAMI);

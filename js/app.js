@@ -172,24 +172,123 @@
 
     closeModal();
     renderChrome(user, path);
-    // Each route renders into a fresh container so listeners never accumulate.
     const main = $('#main');
+    const existingAuth = route.access === 'guest' ? $('.auth-split', main) : null;
+    if (existingAuth && typeof existingAuth._setAuthMode === 'function') {
+      existingAuth._setAuthMode(path === '/register' ? 'register' : 'login');
+      document.title = `${route.title} · LAYAG`;
+      Store.recordVisit(route.title);
+      return;
+    }
+    // Each route renders into a fresh container so listeners never accumulate.
     const view = document.createElement('div');
     view.className = 'view';
     main.replaceChildren(view);
     route.view(view, user);
-    document.title = `${route.title} · SKAMI`;
+    document.title = `${route.title} · LAYAG`;
     Store.recordVisit(route.title);
     main.focus({ preventScroll: true });
     window.scrollTo(0, 0);
+    syncTopbarScroll();
   }
 
   /* ---------- Header + side navigation ---------- */
+  let lastDrawerFocus = null;
+
+  function syncTopbarScroll() {
+    const topbar = $('#topbar');
+    if (!topbar) return;
+    const scrolled = document.body.classList.contains('is-landing') && window.scrollY > 40;
+    topbar.classList.toggle('is-scrolled', scrolled);
+  }
+
+  function setActiveLandingNav(key) {
+    $$('[data-landing-nav]').forEach(el => {
+      const match = !!key && el.dataset.landingNav === key;
+      el.classList.toggle('is-active', match);
+      if (match) el.setAttribute('aria-current', 'location');
+      else el.removeAttribute('aria-current');
+    });
+  }
+
+  function scrollToLandingSection(id, key) {
+    const target = document.getElementById(id);
+    if (!target) return;
+    setActiveLandingNav(key);
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+  }
+
+  function setLandingDrawer(open) {
+    const drawer = $('#landing-drawer');
+    const btn = $('#landing-menu-toggle');
+    if (!drawer || !btn) return;
+    const wasOpen = !drawer.hidden;
+    if (open && !wasOpen) lastDrawerFocus = document.activeElement;
+    drawer.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    btn.setAttribute('aria-label', open ? 'Close main navigation menu' : 'Open main navigation menu');
+    document.body.classList.toggle('menu-open', open);
+    if (open) {
+      const closeBtn = $('#landing-drawer-close');
+      if (closeBtn) closeBtn.focus();
+    } else if (wasOpen) {
+      const target = (lastDrawerFocus && document.contains(lastDrawerFocus)) ? lastDrawerFocus : btn;
+      lastDrawerFocus = null;
+      if (target && target.focus) target.focus();
+    }
+  }
+
   function renderChrome(user, path) {
     const topnav = $('#topnav');
     const side = $('#sidenav');
     const menuBtn = $('#menu-toggle');
-    document.body.classList.toggle('has-sidenav', !!user);
+    const landingNav = $('#landing-nav');
+    const landingMenuBtn = $('#landing-menu-toggle');
+    const drawerActions = $('#landing-drawer-actions');
+    const isLanding = path === '/';
+    const isAuth = path === '/login' || path === '/register';
+
+    document.body.classList.toggle('is-landing', isLanding);
+    document.body.classList.toggle('is-auth', isAuth);
+    document.body.classList.toggle('has-sidenav', !!user && !isLanding && !isAuth);
+
+    if (landingNav) landingNav.hidden = !isLanding;
+    if (landingMenuBtn) landingMenuBtn.hidden = !isLanding;
+
+    if (isLanding) {
+      side.hidden = true;
+      menuBtn.hidden = true;
+      setMenu(false);
+      setLandingDrawer(false);
+      setActiveLandingNav('');
+
+      if (!user) {
+        topnav.innerHTML = `
+          <a class="btn btn--landing-outline" href="#/register">Register</a>
+          <a class="btn btn--landing-gold" href="#/login">Log in</a>`;
+        if (drawerActions) {
+          drawerActions.innerHTML = `
+            <a class="btn btn--landing-outline btn--block btn--lg" href="#/register">Register</a>
+            <a class="btn btn--landing-gold btn--block btn--lg" href="#/login">Log in</a>`;
+        }
+      } else {
+        const dash = `#${homeFor(user)}`;
+        topnav.innerHTML = `
+          <span class="landing-user-name" title="${esc(user.email)}">${esc(user.name)}</span>
+          <a class="btn btn--landing-gold" href="${dash}">Go to dashboard</a>`;
+        if (drawerActions) {
+          drawerActions.innerHTML = `
+            <p class="landing-drawer__user">${esc(user.name)} · ${user.role === 'admin' ? 'Administrator' : 'Registered User'}</p>
+            <a class="btn btn--landing-gold btn--block btn--lg" href="${dash}">Go to dashboard</a>`;
+        }
+      }
+      syncTopbarScroll();
+      return;
+    }
+
+    setLandingDrawer(false);
+    syncTopbarScroll();
 
     if (!user) {
       topnav.innerHTML = `
@@ -255,12 +354,26 @@
     </header>`;
   }
 
+  /* Brand emblem (assets/logo.png). Removes itself if the file is absent, so
+     the pages still work when the logo has not been added yet. */
+  function brandLogo() {
+    const img = document.createElement('img');
+    img.className = 'logo';
+    img.src = 'assets/logo.png';
+    img.alt = 'LAYAG — Sailing Sama Dilaut Heritage Into the Digital Age';
+    img.decoding = 'async';
+    img.addEventListener('error', () => img.remove());
+    return img;
+  }
+
   const seedNote = text => `<aside class="note" role="note"><span class="note__icon" aria-hidden="true">i</span><p>${esc(text || 'Seed content is for demonstration and should be verified with local Maranao sources (elders, cultural workers, MSU Aga Khan Museum, NCCA).')}</p></aside>`;
 
   /* =====================================================================
      Public views
      ===================================================================== */
-  function viewLanding(root, user) {
+  let landingObserver = null;
+
+  function viewLanding(root) {
     const vocab = Store.all('vocab');
     const word = vocab.length ? vocab[Math.floor(Date.now() / 864e5) % vocab.length] : null;
     const counts = {
@@ -269,45 +382,65 @@
       history: Store.all('history').length + Store.all('timeline').length,
       users: Store.all('users').length
     };
-    const cta = user
-      ? `<a class="btn btn--gold btn--lg" href="#${homeFor(user)}">Go to my ${user.role === 'admin' ? 'dashboard' : 'workspace'}</a>`
-      : `<a class="btn btn--gold btn--lg" href="#/register">Create a free account</a>
-         <a class="btn btn--light btn--lg" href="#/login">Log in</a>`;
 
     root.innerHTML = `
-      <section class="hero" aria-labelledby="hero-title">
-        <div class="hero__inner">
-          <p class="hero__kicker">Tuklasin · Pangalagaan · Ipamana</p>
-          <h1 id="hero-title">The living heritage of the people of the lake.</h1>
-          <p class="hero__lede">SKAMI is a digital home for Maranao language, culture and history — from the words spoken around Lake Lanao (<em>Ranao</em>) to the <em>Okir</em> carved on the <em>Torogan</em> and the epic <em>Darangen</em>.</p>
-          <div class="hero__actions">${cta}</div>
+      <section class="hero" id="hero" aria-labelledby="hero-title">
+        <div class="hero__bg" aria-hidden="true">
+          <img class="hero__img" src="assets/hero.jpg" alt="" width="1024" height="797" loading="eager" decoding="async" fetchpriority="high">
         </div>
-        <div class="hero__wave" aria-hidden="true"></div>
+        <div class="hero__overlay" aria-hidden="true"></div>
+        <div class="hero__inner">
+          <div class="hero__content">
+            <p class="hero__eyebrow">Tuklasin · Pangalagaan · Ipamana</p>
+            <h1 id="hero-title">The <span class="hero__accent">living heritage</span> of the people of the sea.</h1>
+            <p class="hero__lede">LAYAG is a digital home for the Sama Dilaut language, culture, and history — from the words and expressions of Sinama to the maritime traditions, traditional lepa boats, and rich heritage of the Sama Dilaut people.</p>
+          </div>
+        </div>
+        <a class="hero__scroll" href="#about" aria-label="Scroll to About section">
+          <span>Scroll</span>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"/>
+          </svg>
+        </a>
       </section>
 
-      <section class="container stats-row" aria-label="Collection at a glance">
-        ${[['Vocabulary entries', counts.vocab], ['Cultural items', counts.culture], ['History records', counts.history], ['Community members', counts.users]]
-          .map(([l, n]) => `<div class="stat"><span class="stat__num">${n}</span><span class="stat__label">${l}</span></div>`).join('')}
+      <section class="landing-section section" id="about" aria-labelledby="about-title">
+        <div class="container landing-about">
+          <div>
+            <p class="kicker">About LAYAG</p>
+            <h2 id="about-title" class="section__title">Sailing Sama Dilaut heritage into the digital age</h2>
+            <p class="landing-section__lede">LAYAG brings together community-documented Sinama vocabulary, maritime and cultural traditions, and historical accounts in one accessible digital archive. Registered members can explore every module and submit cultural knowledge for community review.</p>
+          </div>
+          <div class="stats-row stats-row--landing" aria-label="Collection at a glance">
+            ${[['Vocabulary entries', counts.vocab], ['Cultural items', counts.culture], ['History records', counts.history], ['Community members', counts.users]]
+              .map(([l, n]) => `<div class="stat"><span class="stat__num">${n}</span><span class="stat__label">${l}</span></div>`).join('')}
+          </div>
+        </div>
       </section>
 
-      <section class="container section" aria-labelledby="modules-title">
-        <h2 id="modules-title" class="section__title">Explore the modules</h2>
-        <div class="grid grid--4">
-          ${[
-            ['Wika', 'Language Preservation', 'Maranao vocabulary with Filipino and English translations, usage notes, and Darangen / Kirim context.', '/wika', 'vocab'],
-            ['Kultura', 'Cultural Heritage Gallery', 'Attire, food, music and dance, arts, weaving and architecture — each with its story and significance.', '/kultura', 'arts'],
-            ['Kasaysayan', 'History', 'Origins, historical personalities, oral literature and traditional governance, plus a historical timeline.', '/kasaysayan', 'history'],
-            ['Ambag', 'Community Contribution', 'Share words, traditions and stories. Administrators review each submission before it is published.', '/contribute', 'food']
-          ].map(([t, s, d, p, k]) => `
-            <article class="card card--module">
-              <div class="card__art">${art(k, t)}</div>
-              <div class="card__body">
-                <p class="kicker">${esc(s)}</p>
-                <h3>${esc(t)}</h3>
-                <p>${esc(d)}</p>
-                <a class="link-arrow" href="#${p}">Open ${esc(t)}<span class="visually-hidden"> — ${esc(s)}</span></a>
-              </div>
-            </article>`).join('')}
+      <section class="landing-section landing-section--features section" id="features" aria-labelledby="features-title">
+        <div class="container">
+          <div class="landing-section__head">
+            <p class="kicker">Features</p>
+            <h2 id="features-title" class="section__title">Core preservation modules</h2>
+            <p class="landing-section__lede">Log in or create an account to search the Sinama lexicon, browse cultural traditions, and trace Sama Dilaut history.</p>
+          </div>
+          <div class="grid grid--3">
+            ${[
+              ['Wika', 'Language Preservation', 'Sinama words and expressions with Filipino and English translations, meanings, and everyday maritime usage notes.', '/wika', 'vocab'],
+              ['Kultura', 'Cultural Heritage Gallery', 'Traditional attire, cuisine, music and dance, weaving, and lepa boat craftsmanship — each with its story and significance.', '/kultura', 'arts'],
+              ['Kasaysayan', 'History & Timeline', 'Origins, maritime heritage, oral traditions, and community governance paired with an interactive historical timeline.', '/kasaysayan', 'history']
+            ].map(([t, s, d, p, k]) => `
+              <article class="card card--feature">
+                <div class="card__art">${art(k, t)}</div>
+                <div class="card__body">
+                  <p class="kicker">${esc(s)}</p>
+                  <h3>${esc(t)}</h3>
+                  <p>${esc(d)}</p>
+                  <a class="link-arrow" href="#${p}">Explore ${esc(t)}<span class="visually-hidden"> — ${esc(s)}</span></a>
+                </div>
+              </article>`).join('')}
+          </div>
         </div>
       </section>
 
@@ -332,96 +465,286 @@
               <tr><td>Administrator</td><td><code>admin@skami.ph</code></td><td><code>Admin@123</code></td></tr>
             </tbody>
           </table>
-          ${seedNote()}
+          ${seedNote('Seed content is for demonstration only. Please verify Sinama spellings, translations, dates and practices with Sama Dilaut elders and community members before public use.')}
         </article>
       </section>`;
+
+    const heroImg = $('.hero__img', root);
+    if (heroImg) {
+      const dropImg = () => heroImg.remove();
+      if (heroImg.complete && heroImg.naturalWidth === 0) dropImg();
+      else heroImg.addEventListener('error', dropImg, { once: true });
+    }
+
+    const scrollLink = $('.hero__scroll', root);
+    if (scrollLink) {
+      scrollLink.addEventListener('click', e => {
+        e.preventDefault();
+        scrollToLandingSection('about', 'about');
+      });
+    }
+
+    if (landingObserver) landingObserver.disconnect();
+    if ('IntersectionObserver' in window) {
+      landingObserver = new IntersectionObserver(entriesList => {
+        entriesList.forEach(entry => {
+          if (!entry.isIntersecting) return;
+          const id = entry.target.id;
+          if (id === 'hero') setActiveLandingNav('');
+          else if (id === 'about' || id === 'features') setActiveLandingNav(id);
+        });
+      }, { rootMargin: '-35% 0px -50% 0px', threshold: 0 });
+      ['hero', 'about', 'features'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) landingObserver.observe(el);
+      });
+    }
   }
 
   function viewAuth(root, mode) {
-    const isLogin = mode === 'login';
+    const EYE_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const EYE_OFF_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>';
+    const authBrand = () => `
+      <a class="auth__brand" href="#/" aria-label="LAYAG — Back to home" title="Back to LAYAG home">
+        <img src="assets/logo.png" alt="LAYAG" width="1000" height="500">
+        <span class="auth__brand-wordmark" hidden>LAYAG</span>
+      </a>`;
+    const pwToggleBtn = label => `
+      <button type="button" class="pw__icon-btn" aria-label="${label}" aria-pressed="false" data-toggle-pw>${EYE_SVG}</button>`;
+
+    const isReg = mode === 'register';
     root.innerHTML = `
-      <div class="auth">
-        <section class="auth__intro" aria-hidden="true">
-          <p class="hero__kicker">SKAMI</p>
-          <h2>${isLogin ? 'Maoyag ka! Welcome back.' : 'Join the community of keepers.'}</h2>
-          <p>${isLogin ? 'Continue exploring Maranao language, culture and history.' : 'Register to explore every module and share what you know with the community.'}</p>
-          <div class="auth__okir">${art('arts', 'auth')}</div>
-        </section>
-        <section class="auth__card" aria-labelledby="auth-title">
-          <div class="tabs" role="tablist" aria-label="Account">
-            <a role="tab" class="tab ${isLogin ? 'is-active' : ''}" aria-selected="${isLogin}" href="#/login">Log in</a>
-            <a role="tab" class="tab ${!isLogin ? 'is-active' : ''}" aria-selected="${!isLogin}" href="#/register">Register</a>
+      <div class="auth-split ${isReg ? 'is-register' : ''}">
+        <section class="auth-visual" aria-hidden="true">
+          <div class="auth-visual__slide auth-visual__slide--login">
+            <img class="auth-visual__img" src="assets/auth-login.jpg" alt="" width="641" height="478" loading="eager" decoding="async">
+            <div class="auth-visual__overlay"></div>
+            <div class="auth-visual__content">
+              <p class="auth-visual__label">LAYAG</p>
+              <p class="auth-visual__greeting">Maayong adlaw!</p>
+              <h2 class="auth-visual__title">Welcome back.</h2>
+              <p class="auth-visual__desc">Continue exploring the Sama Dilaut language, culture, and maritime heritage.</p>
+            </div>
           </div>
-          <h1 id="auth-title" class="auth__title">${isLogin ? 'Log in to SKAMI' : 'Create your account'}</h1>
-          <form id="auth-form" class="form" novalidate>
-            ${isLogin ? `
-              <div class="field field--full"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required></div>
-              <div class="field field--full"><label for="password">Password</label>
-                <div class="pw"><input id="password" name="password" type="password" autocomplete="current-password" required>
-                <button type="button" class="pw__toggle" aria-label="Show password" data-toggle-pw>Show</button></div></div>
-            ` : `
-              <div class="field field--full"><label for="name">Full name <span class="req" aria-hidden="true">*</span></label><input id="name" name="name" autocomplete="name" required></div>
-              <div class="field field--full"><label for="email">Email <span class="req" aria-hidden="true">*</span></label><input id="email" name="email" type="email" autocomplete="email" required></div>
-              <div class="field field--full"><label for="affiliation">Affiliation (optional)</label><input id="affiliation" name="affiliation" placeholder="School, community or organization"></div>
-              <div class="field"><label for="password">Password <span class="req" aria-hidden="true">*</span></label>
-                <div class="pw"><input id="password" name="password" type="password" autocomplete="new-password" minlength="6" required aria-describedby="pw-help">
-                <button type="button" class="pw__toggle" aria-label="Show password" data-toggle-pw>Show</button></div>
-                <p class="field__help" id="pw-help">At least 6 characters.</p></div>
-              <div class="field"><label for="confirm">Confirm password <span class="req" aria-hidden="true">*</span></label><input id="confirm" name="confirm" type="password" autocomplete="new-password" required></div>
-            `}
-            <p class="form__error" id="auth-error" role="alert" hidden></p>
-            <button type="submit" class="btn btn--primary btn--block">${isLogin ? 'Log in' : 'Create account'}</button>
-          </form>
-          ${isLogin ? `
-            <div class="demo">
-              <p class="demo__label">Demo quick-fill</p>
-              <div class="demo__buttons">
-                <button type="button" class="btn btn--ghost btn--small" data-demo="user">Registered User</button>
-                <button type="button" class="btn btn--ghost btn--small" data-demo="admin">Administrator</button>
-              </div>
-            </div>` : ''}
+          <div class="auth-visual__slide auth-visual__slide--register">
+            <img class="auth-visual__img" src="assets/auth-register.jpg" alt="" width="680" height="451" loading="eager" decoding="async">
+            <div class="auth-visual__overlay"></div>
+            <div class="auth-visual__content">
+              <p class="auth-visual__label">LAYAG</p>
+              <p class="auth-visual__greeting">Amangan kita!</p>
+              <h2 class="auth-visual__title">Keeping Our Heritage.</h2>
+              <p class="auth-visual__desc">Register to explore every module and help preserve Sama Dilaut language, traditions, and stories for future generations.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="auth-form-pane">
+          <div class="auth-form-stack">
+            <div class="auth-panel auth-panel--login ${!isReg ? 'is-active' : ''}" aria-labelledby="login-title">
+              ${authBrand()}
+              <h1 id="login-title" class="auth__title" tabindex="-1">Log in to LAYAG</h1>
+              <form id="login-form" class="auth-form" novalidate>
+                <div class="field">
+                  <label for="login-email">Email</label>
+                  <input id="login-email" name="email" type="email" autocomplete="email" placeholder="name@example.com" required>
+                </div>
+                <div class="field">
+                  <label for="login-password">Password</label>
+                  <div class="pw">
+                    <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+                    ${pwToggleBtn('Show password')}
+                  </div>
+                </div>
+                <p class="form__error" id="login-error" role="alert" hidden></p>
+                <button type="submit" class="btn auth-submit btn--block">Log in</button>
+              </form>
+              <p class="auth-switch">Don't have an account? <a href="#/register" data-auth-switch="register">Create an account</a></p>
+            </div>
+
+            <div class="auth-panel auth-panel--register ${isReg ? 'is-active' : ''}" aria-labelledby="register-title">
+              ${authBrand()}
+              <h1 id="register-title" class="auth__title" tabindex="-1">Create your account</h1>
+              <form id="register-form" class="auth-form" novalidate>
+                <div class="field">
+                  <label for="reg-name">Full name <span class="req" aria-hidden="true">*</span></label>
+                  <input id="reg-name" name="name" type="text" autocomplete="name" placeholder="Enter your full name" required>
+                </div>
+                <div class="field">
+                  <label for="reg-email">Email <span class="req" aria-hidden="true">*</span></label>
+                  <input id="reg-email" name="email" type="email" autocomplete="email" placeholder="name@example.com" required>
+                </div>
+                <div class="field">
+                  <label for="reg-affiliation">Affiliation</label>
+                  <input id="reg-affiliation" name="affiliation" type="text" placeholder="School, community, or organization">
+                </div>
+                <div class="field">
+                  <label for="reg-password">Password <span class="req" aria-hidden="true">*</span></label>
+                  <div class="pw">
+                    <input id="reg-password" name="password" type="password" autocomplete="new-password" placeholder="Create a password" minlength="6" required aria-describedby="reg-pw-help">
+                    ${pwToggleBtn('Show password')}
+                  </div>
+                  <p class="field__help" id="reg-pw-help">At least 6 characters.</p>
+                </div>
+                <div class="field">
+                  <label for="reg-confirm">Confirm password <span class="req" aria-hidden="true">*</span></label>
+                  <div class="pw">
+                    <input id="reg-confirm" name="confirm" type="password" autocomplete="new-password" placeholder="Re-enter your password" required>
+                    ${pwToggleBtn('Show confirm password')}
+                  </div>
+                </div>
+                <p class="form__error" id="register-error" role="alert" hidden></p>
+                <button type="submit" class="btn auth-submit btn--block">Create account</button>
+              </form>
+              <p class="auth-switch">Already have an account? <a href="#/login" data-auth-switch="login">Log in</a></p>
+            </div>
+          </div>
         </section>
       </div>`;
 
-    const form = $('#auth-form', root);
-    const err = $('#auth-error', root);
+    const split = $('.auth-split', root);
+    const loginPanel = $('.auth-panel--login', split);
+    const regPanel = $('.auth-panel--register', split);
+    const loginForm = $('#login-form', split);
+    const regForm = $('#register-form', split);
+    const loginErr = $('#login-error', split);
+    const regErr = $('#register-error', split);
 
-    root.addEventListener('click', (e) => {
-      const t = e.target.closest('[data-toggle-pw]');
-      if (t) {
-        const input = t.previousElementSibling;
+    // Graceful image fallbacks for welcome backgrounds and brand wordmarks.
+    $$('.auth-visual__img', split).forEach(img => {
+      const drop = () => img.remove();
+      if (img.complete && img.naturalWidth === 0) drop();
+      else img.addEventListener('error', drop, { once: true });
+    });
+    $$('.auth__brand img', split).forEach(img => {
+      const fallback = () => {
+        img.hidden = true;
+        const wm = img.parentElement && $('.auth__brand-wordmark', img.parentElement);
+        if (wm) wm.hidden = false;
+      };
+      if (img.complete && img.naturalWidth === 0) fallback();
+      else img.addEventListener('error', fallback, { once: true });
+    });
+
+    function syncPanels(activeMode, moveFocus) {
+      const reg = activeMode === 'register';
+      split.classList.toggle('is-register', reg);
+      loginPanel.classList.toggle('is-active', !reg);
+      regPanel.classList.toggle('is-active', reg);
+      loginPanel.inert = reg;
+      regPanel.inert = !reg;
+      loginPanel.setAttribute('aria-hidden', String(reg));
+      regPanel.setAttribute('aria-hidden', String(!reg));
+      if (moveFocus) {
+        const heading = reg ? $('#register-title', regPanel) : $('#login-title', loginPanel);
+        if (heading) heading.focus({ preventScroll: true });
+      }
+    }
+
+    syncPanels(mode, false);
+    split._setAuthMode = nextMode => syncPanels(nextMode, true);
+
+    split.addEventListener('click', e => {
+      const toggle = e.target.closest('[data-toggle-pw]');
+      if (toggle) {
+        const input = toggle.previousElementSibling;
         const show = input.type === 'password';
         input.type = show ? 'text' : 'password';
-        t.textContent = show ? 'Hide' : 'Show';
-        t.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
-      }
-      const d = e.target.closest('[data-demo]');
-      if (d) {
-        const admin = d.dataset.demo === 'admin';
-        form.email.value = admin ? 'admin@skami.ph' : 'user@skami.ph';
-        form.password.value = admin ? 'Admin@123' : 'User@123';
-        form.querySelector('[type=submit]').focus();
-        toast(`Filled ${admin ? 'Administrator' : 'Registered User'} demo credentials. Press Log in.`, 'info');
+        toggle.innerHTML = show ? EYE_OFF_SVG : EYE_SVG;
+        toggle.setAttribute('aria-pressed', String(show));
+        const isConfirm = input.name === 'confirm';
+        toggle.setAttribute('aria-label', show
+          ? (isConfirm ? 'Hide confirm password' : 'Hide password')
+          : (isConfirm ? 'Show confirm password' : 'Show password'));
       }
     });
 
-    form.addEventListener('submit', async (e) => {
+    function clearFormState(form, errBox) {
+      errBox.hidden = true;
+      $$('.field--invalid', form).forEach(f => f.classList.remove('field--invalid'));
+    }
+
+    function failField(input, errBox, message) {
+      const wrap = input && input.closest('.field');
+      if (wrap) wrap.classList.add('field--invalid');
+      errBox.textContent = message;
+      errBox.hidden = false;
+      if (input) input.focus();
+    }
+
+    [loginForm, regForm].forEach(form => {
+      form.addEventListener('input', e => {
+        const wrap = e.target.closest('.field');
+        if (wrap) wrap.classList.remove('field--invalid');
+      });
+    });
+
+    loginForm.addEventListener('submit', async e => {
       e.preventDefault();
-      err.hidden = true;
-      const btn = form.querySelector('[type=submit]');
+      clearFormState(loginForm, loginErr);
+      const emailEl = loginForm.elements.email;
+      const pwEl = loginForm.elements.password;
+      const email = String(emailEl.value || '').trim();
+      const password = String(pwEl.value || '');
+
+      if (!email) { failField(emailEl, loginErr, 'Please enter your email address.'); return; }
+      if (!Auth.EMAIL_RE.test(email)) { failField(emailEl, loginErr, 'Please enter a valid email address.'); return; }
+      if (!password) { failField(pwEl, loginErr, 'Please enter your password.'); return; }
+
+      const btn = loginForm.querySelector('[type=submit]');
+      const origLabel = btn.textContent;
       btn.disabled = true;
+      btn.textContent = 'Logging in…';
       try {
-        const data = Object.fromEntries(new FormData(form));
-        const user = isLogin ? await Auth.login(data.email, data.password) : await Auth.register(data);
-        toast(isLogin ? `Welcome back, ${user.name}!` : `Account created. Welcome, ${user.name}!`, 'success');
+        const user = await Auth.login(email, password);
+        toast(`Welcome back, ${user.name}!`, 'success');
         const target = redirectAfterLogin && (ROUTES[redirectAfterLogin].access !== 'admin' || user.role === 'admin')
           ? redirectAfterLogin : homeFor(user);
         redirectAfterLogin = null;
         go(target);
       } catch (ex) {
-        err.textContent = ex.message;
-        err.hidden = false;
+        loginErr.textContent = ex.message;
+        loginErr.hidden = false;
         btn.disabled = false;
+        btn.textContent = origLabel;
+      }
+    });
+
+    regForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      clearFormState(regForm, regErr);
+      const nameEl = regForm.elements.name;
+      const emailEl = regForm.elements.email;
+      const affEl = regForm.elements.affiliation;
+      const pwEl = regForm.elements.password;
+      const confirmEl = regForm.elements.confirm;
+
+      const name = String(nameEl.value || '').trim();
+      const email = String(emailEl.value || '').trim();
+      const affiliation = String(affEl.value || '').trim();
+      const password = String(pwEl.value || '');
+      const confirm = String(confirmEl.value || '');
+
+      if (name.length < 2) { failField(nameEl, regErr, 'Please enter your full name.'); return; }
+      if (!Auth.EMAIL_RE.test(email)) { failField(emailEl, regErr, 'Please enter a valid email address.'); return; }
+      if (password.length < 6) { failField(pwEl, regErr, 'Password must be at least 6 characters.'); return; }
+      if (password !== confirm) { failField(confirmEl, regErr, 'Passwords do not match.'); return; }
+
+      const btn = regForm.querySelector('[type=submit]');
+      const origLabel = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Creating account…';
+      try {
+        const user = await Auth.register({ name, email, affiliation, password, confirm });
+        toast(`Account created. Welcome, ${user.name}!`, 'success');
+        const target = redirectAfterLogin && (ROUTES[redirectAfterLogin].access !== 'admin' || user.role === 'admin')
+          ? redirectAfterLogin : homeFor(user);
+        redirectAfterLogin = null;
+        go(target);
+      } catch (ex) {
+        if (/email/i.test(ex.message)) failField(emailEl, regErr, ex.message);
+        else { regErr.textContent = ex.message; regErr.hidden = false; }
+        btn.disabled = false;
+        btn.textContent = origLabel;
       }
     });
   }
@@ -1339,9 +1662,84 @@
       $('#main').innerHTML = `<div class="container section">${emptyState('Storage unavailable', 'SKAMI needs browser localStorage. Please disable private mode or allow site data, then reload.')}</div>`;
       return;
     }
+    const skipLink = $('.skip-link');
+    if (skipLink) {
+      skipLink.addEventListener('click', e => {
+        e.preventDefault();
+        const main = $('#main');
+        if (main) main.focus();
+      });
+    }
+
+    // Show text wordmark gracefully if assets/logo.png is missing.
+    $$('.brand__logo').forEach(img => {
+      const fallback = () => {
+        img.hidden = true;
+        const wm = img.parentElement && $('.brand__wordmark', img.parentElement);
+        if (wm) wm.hidden = false;
+      };
+      if (img.complete && img.naturalWidth === 0) fallback();
+      else img.addEventListener('error', fallback, { once: true });
+    });
+
     $('#menu-toggle').addEventListener('click', () => setMenu(!$('#sidenav').classList.contains('is-open')));
     $('#scrim').addEventListener('click', () => setMenu(false));
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sidenav').classList.contains('is-open')) setMenu(false); });
+
+    const landingMenuBtn = $('#landing-menu-toggle');
+    const landingDrawer = $('#landing-drawer');
+    const landingDrawerClose = $('#landing-drawer-close');
+    if (landingMenuBtn) landingMenuBtn.addEventListener('click', () => setLandingDrawer(landingDrawer.hidden));
+    if (landingDrawerClose) landingDrawerClose.addEventListener('click', () => setLandingDrawer(false));
+
+    const wireLandingLinks = container => {
+      if (!container) return;
+      container.addEventListener('click', e => {
+        const link = e.target.closest('a');
+        if (!link) return;
+        const navKey = link.dataset.landingNav;
+        if (navKey === 'about' || navKey === 'features') {
+          e.preventDefault();
+          setLandingDrawer(false);
+          scrollToLandingSection(navKey, navKey);
+          return;
+        }
+        setLandingDrawer(false);
+      });
+    };
+    wireLandingLinks($('#landing-nav'));
+    wireLandingLinks(landingDrawer);
+
+    document.addEventListener('keydown', e => {
+      if (landingDrawer && !landingDrawer.hidden) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setLandingDrawer(false);
+          return;
+        }
+        if (e.key === 'Tab') {
+          const focusables = $$('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])', landingDrawer)
+            .filter(el => !el.hidden && el.offsetParent !== null);
+          if (focusables.length) {
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            if (e.shiftKey && document.activeElement === first) {
+              e.preventDefault();
+              last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+              e.preventDefault();
+              first.focus();
+            }
+          }
+          return;
+        }
+      }
+      if (e.key === 'Escape' && $('#sidenav').classList.contains('is-open')) setMenu(false);
+    });
+
+    window.addEventListener('scroll', syncTopbarScroll, { passive: true });
+    window.addEventListener('resize', () => {
+      if (window.innerWidth >= 768 && landingDrawer && !landingDrawer.hidden) setLandingDrawer(false);
+    });
     // Keep sessions in sync across tabs (e.g. logout in another tab).
     window.addEventListener('storage', e => { if (e.key === 'skami_session' || e.key === 'skami_users') render(); });
     window.addEventListener('hashchange', render);
