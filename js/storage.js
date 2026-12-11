@@ -1,10 +1,10 @@
 /* =========================================================================
-   SKAMI — Storage layer (localStorage persistence + seeding)
+   LAYAG — Storage layer (localStorage persistence + seeding)
    ========================================================================= */
 (function (S) {
   'use strict';
 
-  const PREFIX = 'skami_';
+  const PREFIX = 'layag_';
   const KEYS = {
     version: 'version',
     users: 'users',
@@ -26,7 +26,7 @@
       const raw = localStorage.getItem(PREFIX + key);
       return raw == null ? fallback : JSON.parse(raw);
     } catch (e) {
-      console.warn('SKAMI: could not read', key, e);
+      console.warn('LAYAG: could not read', key, e);
       return fallback;
     }
   }
@@ -99,7 +99,7 @@
       id: pre + '_seed' + (i + 1),
       createdAt: new Date(now - i * 1000).toISOString(),
       updatedAt: new Date(now - i * 1000).toISOString(),
-      source: x.source || 'SKAMI seed data — verify with local Maranao sources'
+      source: x.source || 'LAYAG seed data — verify with Sama Dilaut community sources'
     }, x));
 
     write(KEYS.vocab, stamp(S.SEED.vocab, 'voc'));
@@ -124,10 +124,10 @@
     // One sample contribution so the review queue isn't empty on first run.
     write(KEYS.contributions, [{
       id: 'con_seed1', userId: 'usr_seed2', type: 'vocabulary', status: 'Pending',
-      title: 'Kalawag', category: 'Food',
-      payload: { filipino: 'luyang-dilaw', english: 'turmeric', pos: 'Noun',
-        meaning: 'Spice used to color kiyuning (yellow rice).', usage: 'Submitted as a sample — needs verification.' },
-      source: 'Demo submission — please verify with a Maranao speaker.',
+      title: 'Lepa', category: 'Objects & Tools',
+      payload: { filipino: 'tradisyonal na bangkang-bahay', english: 'traditional houseboat', pos: 'Noun',
+        meaning: 'Traditional Sama Dilaut houseboat used for living and sailing across the sea.', usage: 'Submitted as a sample — needs verification.' },
+      source: 'Demo submission — please verify with a Sinama speaker.',
       image: '', createdAt: new Date(now - 3600e3).toISOString(), updatedAt: new Date(now - 3600e3).toISOString()
     }]);
 
@@ -166,4 +166,4 @@
 
   S.Store = { KEYS, uid, read, write, remove, all, byId, insert, update, destroy,
     analytics, recordLogin, recordVisit, init, resetAll, getTheme, setTheme };
-})(window.SKAMI);
+})(window.LAYAG);

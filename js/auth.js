@@ -1,5 +1,5 @@
 /* =========================================================================
-   SKAMI — Authentication & session management
+   LAYAG — Authentication & session management
    NOTE: Client-side auth in localStorage is for demonstration only. It is
    not secure against anyone with access to the browser's dev tools.
    ========================================================================= */
@@ -108,4 +108,4 @@
   }
 
   S.Auth = { EMAIL_RE, makeSalt, hash, register, login, logout, current, changePassword, publicUser, findByEmail };
-})(window.SKAMI);
+})(window.LAYAG);

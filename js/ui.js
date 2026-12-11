@@ -1,5 +1,5 @@
 /* =========================================================================
-   SKAMI — UI helpers: escaping, toasts, modals, forms, images, art
+   LAYAG — UI helpers: escaping, toasts, modals, forms, images, art
    ========================================================================= */
 (function (S) {
   'use strict';
@@ -338,4 +338,4 @@
 
   S.UI = { $, $$, esc, debounce, fmtDate, icon, paginate, paginationHTML, badge, truncate, toast, openModal, closeModal, confirmDialog,
     optionList, fieldsHTML, wireFileFields, readFields, readImage, art, emptyState };
-})(window.SKAMI);
+})(window.LAYAG);
