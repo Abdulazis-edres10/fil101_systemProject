@@ -1,22 +1,21 @@
 /* =========================================================================
-   SKAMI — Seed Data
+   LAYAG — Seed Data
    -------------------------------------------------------------------------
    EDITORIAL NOTE: This content is demonstration seed data compiled for a
-   school system project. Spellings, translations, dates, attributions and
-   recipes MUST be verified with Maranao elders, cultural workers, and
-   institutions (e.g., the Aga Khan Museum and King Faisal Center at MSU
-   Marawi, NCCA, local ulama and families) before public use.
-   Entries flagged `verify: true` / status "Needs local verification" are
-   explicitly unconfirmed.
+   school system project. Sinama vocabulary entries are sourced from the
+   Sinama-English Dictionary (sinama.org/projects/educating-sama/sinama-english-dictionary/).
+   Spellings, translations, dates, attributions and cultural practices should
+   be verified with Sama Dilaut elders, native speakers, and cultural workers
+   before public use.
    ========================================================================= */
-window.SKAMI = window.SKAMI || {};
+window.LAYAG = window.LAYAG || {};
 
-SKAMI.SEED_VERSION = 1;
+LAYAG.SEED_VERSION = 2;
 
-SKAMI.CATEGORIES = {
-  vocabPos: ['Noun', 'Verb', 'Adjective', 'Phrase', 'Title / Honorific'],
-  vocabCategory: ['Nature', 'Home & Family', 'Food', 'Values & Society', 'Governance', 'Oral Literature', 'Greetings', 'Animals'],
-  vocabContext: ['General', 'Darangen', 'Kirim', 'Bayok', 'Community'],
+LAYAG.CATEGORIES = {
+  vocabPos: ['Noun', 'Verb', 'Adjective', 'Pronoun', 'Conjunction', 'Phrase', 'Title / Honorific'],
+  vocabCategory: ['Nature & Sea', 'Home & Family', 'Food & Plants', 'Values & Society', 'Culture & Beliefs', 'Time & Calendar', 'Animals & Marine Life', 'Objects & Tools', 'Everyday Language'],
+  vocabContext: ['General', 'Maritime', 'Folk Tales', 'Community'],
   culture: {
     attire: 'Traditional Attire & Accessories',
     food: 'Traditional Food & Preparation',
@@ -32,72 +31,101 @@ SKAMI.CATEGORIES = {
   timelineStatus: ['Widely documented', 'Needs local verification']
 };
 
-SKAMI.SEED = {
+LAYAG.SEED = {
   vocab: [
-    { word: 'Ranao', filipino: 'lawa', english: 'lake', pos: 'Noun', category: 'Nature', context: 'General',
-      meaning: 'Refers to a lake, and especially to Lake Lanao. The name "Maranao" is commonly explained as "people of the lake."',
-      usage: 'Central to Maranao identity; appears in place names and in the phrase Pat a Pangampong ko Ranao (the Four Principalities of Lanao).' },
-    { word: 'Ig', filipino: 'tubig', english: 'water', pos: 'Noun', category: 'Nature', context: 'General',
-      meaning: 'Water in general — drinking water, lake water, or rain.', usage: 'Everyday word used in the home and in descriptions of the lake.' },
-    { word: 'Lopa', filipino: 'lupa', english: 'land, earth, soil', pos: 'Noun', category: 'Nature', context: 'General',
-      meaning: 'Land or ground; may also refer to ancestral territory.', usage: 'Used both literally (soil) and in discussions of land and inheritance.' },
-    { word: 'Langit', filipino: 'langit', english: 'sky, heavens', pos: 'Noun', category: 'Nature', context: 'Darangen',
-      meaning: 'The sky; in narratives, also the upper world.', usage: 'Appears in epic passages describing heroes, spirits and journeys between worlds.' },
-    { word: 'Walay', filipino: 'bahay', english: 'house, home', pos: 'Noun', category: 'Home & Family', context: 'General',
-      meaning: 'A house or dwelling; by extension, the household.', usage: 'Distinct from Torogan, the ancestral house of high-ranking families.' },
-    { word: 'Inged', filipino: 'bayan, pamayanan', english: 'town, community, homeland', pos: 'Noun', category: 'Values & Society', context: 'General',
-      meaning: 'A settlement or community; also carries the sense of one\'s home community.', usage: 'Used when speaking of one\'s place of origin and its people.' },
-    { word: 'Pagari', filipino: 'kapatid', english: 'sibling', pos: 'Noun', category: 'Home & Family', context: 'General',
-      meaning: 'Brother or sister; can extend to close kin and allies.', usage: 'Kinship terms are important in describing family obligations and alliances.' },
-    { word: 'Mama', filipino: 'lalaki', english: 'man, male', pos: 'Noun', category: 'Home & Family', context: 'General',
-      meaning: 'A man or male person.', usage: 'Not the Filipino/English "mama" (mother) — a common point of confusion for learners.' },
-    { word: 'Babay', filipino: 'babae', english: 'woman, female', pos: 'Noun', category: 'Home & Family', context: 'General',
-      meaning: 'A woman or female person.', usage: 'Everyday term; spelling may also appear as "bebay" in some sources.' },
-    { word: 'Kawing', filipino: 'kasal', english: 'wedding, marriage', pos: 'Noun', category: 'Values & Society', context: 'General',
-      meaning: 'Marriage or the wedding celebration.', usage: 'Weddings involve negotiations between families and are major community gatherings.' },
-    { word: 'Kalilintad', filipino: 'kapayapaan', english: 'peace, harmony', pos: 'Noun', category: 'Values & Society', context: 'General',
-      meaning: 'Peace, tranquility and harmonious relations within and between communities.', usage: 'Frequently used in community, religious and civic messages.' },
-    { word: 'Maratabat', filipino: 'dangal, karangalan', english: 'honor, pride, dignity', pos: 'Noun', category: 'Values & Society', context: 'General',
-      meaning: 'A complex value of personal and family honor, rank and self-respect.', usage: 'A core concept for understanding Maranao social relations; should be explained with care and context, not as a stereotype.' },
-    { word: 'Bangsa', filipino: 'angkan, lahi', english: 'lineage, descent, nation', pos: 'Noun', category: 'Values & Society', context: 'General',
-      meaning: 'Lineage or descent group; also used for "nation" or "people."', usage: 'Genealogy (salsila) and bangsa are tied to rank and traditional titles.' },
-    { word: 'Datu', filipino: 'pinuno', english: 'chief, traditional leader', pos: 'Title / Honorific', category: 'Governance', context: 'General',
-      meaning: 'A traditional leader or title-holder within the customary system.', usage: 'Titles are conferred through customary processes and lineage.' },
-    { word: 'Bai', filipino: 'maharlikang babae', english: 'noblewoman (title)', pos: 'Title / Honorific', category: 'Governance', context: 'General',
-      meaning: 'A title for a woman of rank; "Bae a Labi" refers to a highest-ranking woman title-holder.', usage: 'Used before a personal name as an honorific.' },
-    { word: 'Sultan', filipino: 'sultan', english: 'sultan', pos: 'Title / Honorific', category: 'Governance', context: 'General',
-      meaning: 'The ruler of a sultanate (pengampong/inged-level polity) within the Maranao system.', usage: 'Many Lanao communities have their own sultanates and royal houses.' },
-    { word: 'Taritib', filipino: 'kaayusan, tradisyunal na batas', english: 'customary order, protocol', pos: 'Noun', category: 'Governance', context: 'General',
-      meaning: 'Customary order or rules of conduct and precedence.', usage: 'Often paired as "taritib ago igma" — customary law and ordinances.' },
-    { word: 'Igma', filipino: 'ordinansa, kautusan', english: 'ordinance, customary rule', pos: 'Noun', category: 'Governance', context: 'General',
-      meaning: 'Rules or ordinances agreed upon by traditional leaders.', usage: 'Used with taritib to describe the body of customary law.' },
-    { word: 'Darangen', filipino: 'epiko', english: 'epic (sung narrative)', pos: 'Noun', category: 'Oral Literature', context: 'Darangen',
-      meaning: 'The Maranao epic chanted/sung in episodes, centered on the kingdom of Bembaran and the hero Bantugan.',
-      usage: 'Recognized by UNESCO as Intangible Cultural Heritage. Performed at weddings and celebrations over several nights.' },
-    { word: 'Bayok', filipino: 'awit-tula', english: 'improvised chanted poetry', pos: 'Noun', category: 'Oral Literature', context: 'Bayok',
-      meaning: 'A form of poetic chanting, often improvised, rich in metaphor.', usage: 'Performed in courtship and gatherings; "Kambayoka" refers to an exchange or contest of bayok.' },
-    { word: 'Pananaroon', filipino: 'salawikain', english: 'proverb, saying', pos: 'Noun', category: 'Oral Literature', context: 'General',
-      meaning: 'Traditional proverbs and wise sayings.', usage: 'Used to advise, teach values, or settle disputes with indirect speech.' },
-    { word: 'Antoka', filipino: 'bugtong', english: 'riddle', pos: 'Noun', category: 'Oral Literature', context: 'General',
-      meaning: 'A riddle, often posed during gatherings and wakes.', usage: 'A playful form of oral literature that trains wit and memory.' },
-    { word: 'Tutul', filipino: 'kuwento, salaysay', english: 'story, folk narrative', pos: 'Noun', category: 'Oral Literature', context: 'General',
-      meaning: 'A story or folktale told in prose.', usage: 'Distinguished from the sung Darangen.' },
-    { word: 'Kirim', filipino: 'sulat Kirim', english: 'Kirim (Arabic-derived script)', pos: 'Noun', category: 'Oral Literature', context: 'Kirim',
-      meaning: 'The writing of Maranao using an Arabic-derived script (also called Batang Arab).', usage: 'Used historically for genealogies (salsila), religious texts, letters and literature.' },
-    { word: 'Kandori', filipino: 'handaan, pasasalamat', english: 'feast, thanksgiving gathering', pos: 'Noun', category: 'Food', context: 'General',
-      meaning: 'A feast held for thanksgiving, prayer, or celebration.', usage: 'Food is shared generously with guests and neighbors.' },
-    { word: 'Pagana', filipino: 'pormal na handaan', english: 'ceremonial feast', pos: 'Noun', category: 'Food', context: 'General',
-      meaning: 'A formal feast; "Pagana Maranao" refers to traditional hospitality and the ceremonial serving of food.', usage: 'Dishes are presented in traditional brass or wooden service.' },
-    { word: 'Bogas', filipino: 'bigas', english: 'uncooked rice', pos: 'Noun', category: 'Food', context: 'General',
-      meaning: 'Husked, uncooked rice.', usage: 'Rice is central to everyday and festive meals.' },
-    { word: 'Seda', filipino: 'isda, ulam', english: 'fish; viand', pos: 'Noun', category: 'Food', context: 'General',
-      meaning: 'Fish; in some usage, the viand eaten with rice.', usage: 'Lake fish has long been part of the Maranao diet.' },
-    { word: 'Sapi', filipino: 'baka', english: 'cow, cattle', pos: 'Noun', category: 'Animals', context: 'General',
-      meaning: 'Cattle; often associated with feasts.', usage: 'Beef is commonly prepared for large celebrations.' },
-    { word: 'Manok', filipino: 'manok', english: 'chicken', pos: 'Noun', category: 'Animals', context: 'General',
-      meaning: 'Chicken.', usage: 'As in Piaparan a Manok (chicken cooked with coconut and palapa).' },
-    { word: 'Mapiya kapipita', filipino: 'Magandang umaga', english: 'Good morning', pos: 'Phrase', category: 'Greetings', context: 'General',
-      meaning: 'A morning greeting; "mapiya" means good.', usage: 'Polite greeting; Islamic greetings such as "Assalamu alaikum" are also widely used.' }
+    { word: 'aba-aba', filipino: 'anting-anting', english: 'amulet', pos: 'Noun', category: 'Culture & Beliefs', context: 'General',
+      meaning: 'A charm contained in a small bag, usually tied around the waist but occasionally hung around the neck.',
+      usage: 'Traditional protective charm worn on the body.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'abakadol', filipino: 'abokado', english: 'avocado', pos: 'Noun', category: 'Food & Plants', context: 'General',
+      meaning: 'The avocado pear.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'abag', filipino: 'sapat', english: 'adequate', pos: 'Adjective', category: 'Everyday Language', context: 'General',
+      meaning: 'In fine condition, with regard to size or numbers.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'akal', filipino: 'latak ng langis ng niyog', english: 'fibrous residue from coconut oil', pos: 'Noun', category: 'Food & Plants', context: 'General',
+      meaning: 'The fibrous particles remaining in coconut oil after it has been rendered down.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'akal-bahal', filipino: 'itim na korales', english: 'black coral', pos: 'Noun', category: 'Nature & Sea', context: 'Maritime',
+      meaning: 'A black coral used in jewelry; ebony.',
+      usage: 'Traditionally used in ornaments and jewelry.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'akal-baran', filipino: 'labi ng isang yumao', english: 'physical remains of a dead body', pos: 'Noun', category: 'Values & Society', context: 'General',
+      meaning: 'The physical body after death, viewed as the remains of what was once a living being.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'akasya', filipino: 'akasya', english: 'rain tree', pos: 'Noun', category: 'Food & Plants', context: 'General',
+      meaning: 'A leguminous shade tree, the monkey pod or rain tree.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'akkal-pikilan', filipino: 'kakayahang mag-isip', english: 'mental faculties', pos: 'Noun', category: 'Values & Society', context: 'General',
+      meaning: 'Mental faculties; the ability to reason.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'akil-balig', filipino: 'mangmang', english: 'ignorant', pos: 'Noun', category: 'Values & Society', context: 'General',
+      meaning: 'An ignorant or untaught person, with connotation of mental slowness.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'akon-akon', filipino: 'hinanakit', english: 'resentment', pos: 'Noun', category: 'Values & Society', context: 'General',
+      meaning: 'A grudge; ill-feeling towards someone; resentment.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'akū', filipino: 'ako', english: 'me', pos: 'Pronoun', category: 'Everyday Language', context: 'General',
+      meaning: 'I; me. First person singular pronoun.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'addat-tabiꞌat', filipino: 'ugali', english: 'behavior', pos: 'Noun', category: 'Values & Society', context: 'General',
+      meaning: 'Behavior displayed in word and action.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'adjung', filipino: 'sinaunang sasakyang-dagat', english: 'ancient sailing vessel', pos: 'Noun', category: 'Nature & Sea', context: 'Folk Tales',
+      meaning: 'An archaic sailing vessel, mentioned only in folk tales.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'adla', filipino: 'mahirap lapitan', english: 'difficult to approach', pos: 'Adjective', category: 'Animals & Marine Life', context: 'General',
+      meaning: 'Difficult to approach or catch, usually of animals.',
+      usage: 'Also appears with the form a-.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'agad', filipino: 'maghintay', english: 'to await', pos: 'Verb', category: 'Everyday Language', context: 'General',
+      meaning: 'To await something or someone.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'agol', filipino: 'manipis na lamad ng kabibe', english: 'extendable membrane of certain shellfish', pos: 'Noun', category: 'Animals & Marine Life', context: 'Maritime',
+      meaning: 'The extendable membrane of certain shellfish which covers parts of the external shell; especially of clams and cowries.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'agsāy', filipino: 'kasunod agad', english: 'immediately afterward', pos: 'Conjunction', category: 'Everyday Language', context: 'General',
+      meaning: 'Indicates immediacy of sequence.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'agung', filipino: 'tansong agong', english: 'brass gong', pos: 'Noun', category: 'Culture & Beliefs', context: 'General',
+      meaning: 'A brass gong, fifteen to twenty inches in diameter, with central boss; usually struck while suspended in vertical position.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'Ahad', filipino: 'Linggo', english: 'Sunday', pos: 'Noun', category: 'Time & Calendar', context: 'General',
+      meaning: 'Sunday. The subsequent days, in order, are Isnin, Salasa, Alba\'a, Hammis, Juma\'at, Sabtu\'.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'ahil-jaman', filipino: 'panahon mula ngayon at sa hinaharap', english: 'time from the present onward', pos: 'Noun', category: 'Time & Calendar', context: 'General',
+      meaning: 'Time from the present on.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'alambre', filipino: 'alambre', english: 'barbed wire', pos: 'Noun', category: 'Objects & Tools', context: 'General',
+      meaning: 'Wire netting or barbed wire.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'alas', filipino: 'alas', english: 'ace in the card', pos: 'Noun', category: 'Objects & Tools', context: 'General',
+      meaning: 'The one-spot in cards, dominoes or dice.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'anak kaꞌbbahan', filipino: 'batang ulila', english: 'orphaned child', pos: 'Noun', category: 'Home & Family', context: 'General',
+      meaning: 'A child left as an orphan.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'anak kusaꞌ', filipino: 'mapanlait na tawag', english: 'wretched child', pos: 'Noun', category: 'Home & Family', context: 'General',
+      meaning: 'Wretched child, a cursing term.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'anak-mussaꞌ', filipino: 'paboritong anak', english: 'favorite child', pos: 'Noun', category: 'Home & Family', context: 'General',
+      meaning: 'A favorite child; term of affection for all one\'s children.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'anak-sahiliꞌ', filipino: 'batang itinuturing na nasa ilalim ng galit ng Diyos', english: 'child under God\'s wrath', pos: 'Noun', category: 'Home & Family', context: 'General',
+      meaning: 'A child under God\'s wrath, an epithet or curse expressing anger.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'andom', filipino: 'maitim na ulap', english: 'dark cloud', pos: 'Noun', category: 'Nature & Sea', context: 'General',
+      meaning: 'A dark cloud; raincloud.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'anughalaꞌ', filipino: 'pagpapala', english: 'favor', pos: 'Noun', category: 'Culture & Beliefs', context: 'General',
+      meaning: 'A favor, especially from a supernatural source; a blessing.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'anupin', filipino: 'uri ng isdang maya-maya', english: 'variety of snapper fish', pos: 'Noun', category: 'Animals & Marine Life', context: 'Maritime',
+      meaning: 'A variety of snapper fish.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' },
+    { word: 'angan', filipino: 'bahaging pinagtagpuan ng mababaw at malalim na tubig', english: 'place where shallow and deep water meet', pos: 'Noun', category: 'Nature & Sea', context: 'Maritime',
+      meaning: 'The place where shallow and deep water meet; the upper edge of a reef.',
+      source: 'Sinama-English Dictionary — https://sinama.org/projects/educating-sama/sinama-english-dictionary/' }
   ],
 
   culture: [
@@ -274,9 +302,9 @@ SKAMI.SEED = {
   ],
 
   users: [
-    { name: 'SKAMI Administrator', email: 'admin@skami.ph', password: 'Admin@123', role: 'admin',
-      bio: 'Manages heritage content and reviews community contributions.', affiliation: 'SKAMI Editorial Team' },
-    { name: 'Demo Learner', email: 'user@skami.ph', password: 'User@123', role: 'user',
-      bio: 'Student learning Maranao language and culture.', affiliation: 'FIL 101 Class' }
+    { name: 'LAYAG Administrator', email: 'admin@layag.ph', password: 'Admin@123', role: 'admin',
+      bio: 'Manages heritage content and reviews community contributions.', affiliation: 'LAYAG Editorial Team' },
+    { name: 'Demo Learner', email: 'user@layag.ph', password: 'User@123', role: 'user',
+      bio: 'Student learning Sinama language and Sama Dilaut culture.', affiliation: 'FIL 101 Class' }
   ]
 };

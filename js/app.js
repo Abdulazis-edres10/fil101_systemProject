@@ -1,5 +1,5 @@
 /* =========================================================================
-   SKAMI — Application: router, navigation and views
+   LAYAG — Application: router, navigation and views
    ========================================================================= */
 (function (S) {
   'use strict';
@@ -29,12 +29,12 @@
      ===================================================================== */
   const SCHEMA = {
     vocab: [
-      { name: 'word', label: 'Maranao word / phrase', required: true },
+      { name: 'word', label: 'Sinama word / phrase', required: true },
       { name: 'pos', label: 'Part of speech', type: 'select', options: C.vocabPos, required: true },
       { name: 'filipino', label: 'Filipino translation', required: true },
       { name: 'english', label: 'English translation', required: true },
       { name: 'category', label: 'Category', type: 'select', options: C.vocabCategory, required: true },
-      { name: 'context', label: 'Context', type: 'select', options: C.vocabContext, required: true, help: 'Darangen, Kirim or Bayok context where relevant.' },
+      { name: 'context', label: 'Context', type: 'select', options: C.vocabContext, required: true, help: 'Maritime, folk tale or community context where relevant.' },
       { name: 'meaning', label: 'Meaning', type: 'textarea', rows: 3, required: true },
       { name: 'usage', label: 'Usage notes', type: 'textarea', rows: 3 },
       { name: 'source', label: 'Reference / source note', full: true }
@@ -69,7 +69,7 @@
     ],
     contribution: [
       { name: 'type', label: 'Contribution type', type: 'select', options: entries(CONTRIB_TYPES), required: true },
-      { name: 'title', label: 'Term / title', required: true, placeholder: 'Maranao word, item name or historical topic' },
+      { name: 'title', label: 'Term / title', required: true, placeholder: 'Sinama word, item name or historical topic' },
       { name: 'v_category', label: 'Vocabulary category', type: 'select', options: C.vocabCategory, required: true, showIf: 'type:vocabulary' },
       { name: 'c_category', label: 'Gallery category', type: 'select', options: entries(C.culture), required: true, showIf: 'type:culture' },
       { name: 'h_category', label: 'History section', type: 'select', options: entries(C.history), required: true, showIf: 'type:history' },
@@ -171,6 +171,7 @@
     }
 
     closeModal();
+    if (landingCleanup) { landingCleanup(); landingCleanup = null; }
     renderChrome(user, path);
     const main = $('#main');
     const existingAuth = route.access === 'guest' ? $('.auth-split', main) : null;
@@ -362,7 +363,7 @@
 
   function setSidebarCollapsed(collapsed) {
     document.body.classList.toggle('is-sidebar-collapsed', collapsed);
-    try { localStorage.setItem('skami_sidebar_collapsed', collapsed ? '1' : '0'); } catch (e) {}
+    try { localStorage.setItem('layag_sidebar_collapsed', collapsed ? '1' : '0'); } catch (e) {}
     const btn = $('#sidebar-collapse');
     if (btn) {
       btn.setAttribute('aria-expanded', String(!collapsed));
@@ -436,14 +437,148 @@
     return img;
   }
 
-  const seedNote = text => `<aside class="note" role="note"><span class="note__icon" aria-hidden="true">i</span><p>${esc(text || 'Seed content is for demonstration and should be verified with local Maranao sources (elders, cultural workers, MSU Aga Khan Museum, NCCA).')}</p></aside>`;
+  const seedNote = text => `<aside class="note" role="note"><span class="note__icon" aria-hidden="true">i</span><p>${esc(text || 'Seed content is for demonstration and should be verified with Sama Dilaut elders and community members before public use.')}</p></aside>`;
 
   /* =====================================================================
      Public views
      ===================================================================== */
   let landingObserver = null;
+  let landingCleanup = null;
 
-  function viewLanding(root) {
+  function initFeatureStack(root) {
+    const stack = $('#features-stack', root);
+    if (!stack) return null;
+    const cards = $$('[data-feature-card]', stack);
+    const pills = $$('[data-feature-step]', root);
+    const revealEls = $$('[data-reveal]', root);
+    if (!cards.length) return null;
+
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let rafId = 0;
+    let revealObserver = null;
+    let lastActive = -1;
+
+    if ('IntersectionObserver' in window && !reducedMotion) {
+      revealObserver = new IntersectionObserver(entriesList => {
+        entriesList.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-revealed');
+            revealObserver.unobserve(entry.target);
+          }
+        });
+      }, { rootMargin: '0px 0px -10% 0px', threshold: 0.08 });
+      revealEls.forEach(el => revealObserver.observe(el));
+    } else {
+      revealEls.forEach(el => el.classList.add('is-revealed'));
+    }
+
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+    const setActiveStep = activeIdx => {
+      if (activeIdx === lastActive) return;
+      lastActive = activeIdx;
+      cards.forEach((c, i) => c.classList.toggle('is-active', i === activeIdx));
+      pills.forEach((p, i) => {
+        const on = i === activeIdx;
+        p.classList.toggle('is-active', on);
+        p.setAttribute('aria-selected', String(on));
+        p.tabIndex = on ? 0 : -1;
+      });
+    };
+
+    const resetCards = () => {
+      cards.forEach(c => {
+        c.style.transform = '';
+        c.style.opacity = '';
+      });
+    };
+
+    // Each module sits in normal document flow. As it travels toward the
+    // middle of the viewport it grows to full size; as it leaves it shrinks
+    // and drifts up. Nothing stacks behind another card.
+    const update = () => {
+      rafId = 0;
+      if (reducedMotion) { resetCards(); return; }
+
+      const vh = window.innerHeight || 1;
+      const stackTop = stack.getBoundingClientRect().top;
+      let closest = 0;
+      let closestDist = Infinity;
+
+      cards.forEach((card, i) => {
+        // offsetTop/offsetHeight are layout values, unaffected by transforms,
+        // so the scroll animation cannot feed back into its own measurements.
+        const layoutCenter = stackTop + card.offsetTop + card.offsetHeight / 2;
+        const dist = (layoutCenter - vh / 2) / vh;
+        const abs = Math.min(Math.abs(dist), 1.5);
+        const scale = clamp(1 - abs * 0.36, 0.6, 1);
+        const opacity = clamp(1 - abs * 0.5, 0.4, 1);
+
+        card.style.transform = `translate3d(0, ${(-dist * 18).toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+        card.style.opacity = opacity.toFixed(3);
+
+        if (abs < closestDist) { closestDist = abs; closest = i; }
+      });
+
+      setActiveStep(closest);
+    };
+
+    const requestUpdate = () => {
+      if (!rafId) rafId = requestAnimationFrame(update);
+    };
+
+    const goToStep = idx => {
+      const card = cards[idx];
+      if (!card) return;
+      setActiveStep(idx);
+      card.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
+    };
+
+    pills.forEach(btn => {
+      btn.addEventListener('click', () => goToStep(Number(btn.dataset.featureStep || 0)));
+    });
+
+    // Roving tab navigation for the progress tabs (standard tablist behaviour).
+    const tablist = pills.length ? pills[0].parentElement : null;
+    const onTabKeydown = e => {
+      const currentIdx = pills.indexOf(document.activeElement);
+      if (currentIdx < 0) return;
+      let next = null;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (currentIdx + 1) % pills.length;
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (currentIdx - 1 + pills.length) % pills.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = pills.length - 1;
+      if (next == null) return;
+      e.preventDefault();
+      pills[next].focus();
+      goToStep(next);
+    };
+    if (tablist) tablist.addEventListener('keydown', onTabKeydown);
+
+    let resizeObserver = null;
+    if ('ResizeObserver' in window) {
+      resizeObserver = new ResizeObserver(requestUpdate);
+      resizeObserver.observe(stack);
+      cards.forEach(c => resizeObserver.observe(c));
+    }
+
+    window.addEventListener('scroll', requestUpdate, { passive: true });
+    const onResize = () => requestUpdate();
+    window.addEventListener('resize', onResize, { passive: true });
+
+    update();
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', requestUpdate);
+      window.removeEventListener('resize', onResize);
+      if (tablist) tablist.removeEventListener('keydown', onTabKeydown);
+      if (resizeObserver) resizeObserver.disconnect();
+      if (revealObserver) revealObserver.disconnect();
+    };
+  }
+
+  function viewLanding(root, user) {
     const vocab = Store.all('vocab');
     const word = vocab.length ? vocab[Math.floor(Date.now() / 864e5) % vocab.length] : null;
     const counts = {
@@ -452,18 +587,38 @@
       history: Store.all('history').length + Store.all('timeline').length,
       users: Store.all('users').length
     };
+    const heroActions = user
+      ? `<a class="btn btn--gold btn--lg" href="#${homeFor(user)}">Go to my ${user.role === 'admin' ? 'dashboard' : 'workspace'}</a>`
+      : `<a class="btn btn--gold btn--lg" href="#/register">Create a free account</a>
+         <a class="btn btn--light btn--lg" href="#/login">Log in</a>`;
+
+    const featureModules = [
+      ['01', 'Wika', 'Language Preservation',
+        'Sinama words and expressions with Filipino and English translations, meanings, and everyday maritime usage notes.',
+        '/wika', 'assets/wika.webp', 'Sama Dilaut community coastal stilt-house settlement and wooden boats', 'center 48%'],
+      ['02', 'Kultura', 'Cultural Heritage Gallery',
+        'Traditional attire, cuisine, music and dance, weaving, and lepa boat craftsmanship — each with its story and significance.',
+        '/kultura', 'assets/Kultura.jfif', 'Traditional colorful Sama Dilaut lepa boat during a maritime celebration', 'center 42%'],
+      ['03', 'Kasaysayan', 'History & Timeline',
+        'Origins, maritime heritage, oral traditions, and community governance paired with an interactive historical timeline.',
+        '/kasaysayan', 'assets/kasaysayan.jfif', 'Historical black-and-white photograph of the Sama Dilaut community in traditional attire', 'center 25%']
+    ];
 
     root.innerHTML = `
       <section class="hero" id="hero" aria-labelledby="hero-title">
         <div class="hero__bg" aria-hidden="true">
           <img class="hero__img" src="assets/hero.jpg" alt="" width="1024" height="797" loading="eager" decoding="async" fetchpriority="high">
+          <div class="hero__atmosphere"></div>
+          <div class="hero__waves"></div>
         </div>
         <div class="hero__overlay" aria-hidden="true"></div>
+        <div class="hero__glow" aria-hidden="true"></div>
         <div class="hero__inner">
           <div class="hero__content">
             <p class="hero__eyebrow">Tuklasin · Pangalagaan · Ipamana</p>
-            <h1 id="hero-title">The <span class="hero__accent">living heritage</span> of the people of the sea.</h1>
+            <h1 id="hero-title" class="cinematic-heading">The <span class="hero__accent">living heritage</span> of the people of the sea.</h1>
             <p class="hero__lede">LAYAG is a digital home for the Sama Dilaut language, culture, and history — from the words and expressions of Sinama to the maritime traditions, traditional lepa boats, and rich heritage of the Sama Dilaut people.</p>
+            <div class="hero__actions">${heroActions}</div>
           </div>
         </div>
         <a class="hero__scroll" href="#about" aria-label="Scroll to About section">
@@ -474,7 +629,7 @@
         </a>
       </section>
 
-      <section class="landing-section section" id="about" aria-labelledby="about-title">
+      <section class="landing-section landing-section--about section" id="about" aria-labelledby="about-title">
         <div class="container landing-about">
           <div>
             <p class="kicker">About LAYAG</p>
@@ -489,54 +644,61 @@
       </section>
 
       <section class="landing-section landing-section--features section" id="features" aria-labelledby="features-title">
-        <div class="container">
-          <div class="landing-section__head">
-            <p class="kicker">Features</p>
-            <h2 id="features-title" class="section__title">Core preservation modules</h2>
-            <p class="landing-section__lede">Log in or create an account to search the Sinama lexicon, browse cultural traditions, and trace Sama Dilaut history.</p>
+        <div class="features-ambient" aria-hidden="true"></div>
+        <div class="container features-shell">
+          <div class="landing-section__head features-head" data-reveal>
+            <div>
+              <p class="kicker">Features</p>
+              <h2 id="features-title" class="section__title cinematic-heading">Core preservation modules</h2>
+              <p class="landing-section__lede">Log in or create an account to search the Sinama lexicon, browse cultural traditions, and trace Sama Dilaut history.</p>
+            </div>
+            <div class="features-progress" role="tablist" aria-label="Preservation module sequence" aria-orientation="horizontal">
+              ${featureModules.map(([num, t], idx) => `
+                <button type="button" role="tab" id="feature-tab-${idx}" class="features-progress__btn ${idx === 0 ? 'is-active' : ''}" data-feature-step="${idx}" aria-selected="${idx === 0 ? 'true' : 'false'}" aria-controls="feature-panel-${idx}" tabindex="${idx === 0 ? '0' : '-1'}">
+                  <span class="features-progress__num">${num}</span>
+                  <span>${esc(t)}</span>
+                </button>`).join('')}
+            </div>
           </div>
-          <div class="grid grid--3">
-            ${[
-              ['Wika', 'Language Preservation', 'Sinama words and expressions with Filipino and English translations, meanings, and everyday maritime usage notes.', '/wika', 'vocab'],
-              ['Kultura', 'Cultural Heritage Gallery', 'Traditional attire, cuisine, music and dance, weaving, and lepa boat craftsmanship — each with its story and significance.', '/kultura', 'arts'],
-              ['Kasaysayan', 'History & Timeline', 'Origins, maritime heritage, oral traditions, and community governance paired with an interactive historical timeline.', '/kasaysayan', 'history']
-            ].map(([t, s, d, p, k]) => `
-              <article class="card card--feature">
-                <div class="card__art">${art(k, t)}</div>
-                <div class="card__body">
-                  <p class="kicker">${esc(s)}</p>
-                  <h3>${esc(t)}</h3>
-                  <p>${esc(d)}</p>
-                  <a class="link-arrow" href="#${p}">Explore ${esc(t)}<span class="visually-hidden"> — ${esc(s)}</span></a>
+          <div class="features-stack" id="features-stack">
+            ${featureModules.map(([num, t, s, d, p, imgSrc, imgAlt, objPos], idx) => `
+              <article class="feature-card ${idx === 0 ? 'is-active' : ''}" id="feature-panel-${idx}" role="tabpanel" aria-labelledby="feature-tab-${idx}" data-feature-card="${idx}" style="--card-index:${idx};">
+                <div class="feature-card__label">
+                  <span class="feature-card__num">${num}</span>
+                  <span class="feature-card__sub">${esc(s)}</span>
+                </div>
+                <div class="feature-card__media">
+                  <img src="${imgSrc}" alt="${esc(imgAlt)}" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async" style="object-position: ${objPos};">
+                </div>
+                <div class="feature-card__body">
+                  <h3 class="feature-card__title">${esc(t)}</h3>
+                  <p class="feature-card__desc">${esc(d)}</p>
+                  <a class="feature-card__link" href="#${p}">Explore ${esc(t)}</a>
                 </div>
               </article>`).join('')}
           </div>
         </div>
       </section>
 
-      <section class="container section split" aria-label="Word of the day and demo accounts">
-        ${word ? `<article class="word-day">
-          <p class="kicker">Word of the day</p>
-          <h2 class="word-day__word">${esc(word.word)}</h2>
-          <p class="word-day__pos">${esc(word.pos)} · ${esc(word.category)}</p>
-          <dl class="trans">
-            <div><dt>Filipino</dt><dd>${esc(word.filipino)}</dd></div>
-            <div><dt>English</dt><dd>${esc(word.english)}</dd></div>
-          </dl>
-          <p>${esc(word.meaning)}</p>
-        </article>` : ''}
-        <article class="panel">
-          <h2 class="panel__title">Testing the system</h2>
-          <p>Use these demo accounts, or register your own. Quick-fill buttons are also on the login page.</p>
-          <table class="table table--compact">
-            <thead><tr><th scope="col">Role</th><th scope="col">Email</th><th scope="col">Password</th></tr></thead>
-            <tbody>
-              <tr><td>Registered User</td><td><code>user@skami.ph</code></td><td><code>User@123</code></td></tr>
-              <tr><td>Administrator</td><td><code>admin@skami.ph</code></td><td><code>Admin@123</code></td></tr>
-            </tbody>
-          </table>
-          ${seedNote('Seed content is for demonstration only. Please verify Sinama spellings, translations, dates and practices with Sama Dilaut elders and community members before public use.')}
-        </article>
+      <section class="container section word-section" aria-label="Word of the day">
+        ${word ? `
+          <div class="word-flip" id="word-flip" role="button" tabindex="0" aria-pressed="false" aria-label="Word of the day: ${esc(word.word)}. Activate to flip and reveal the meaning and usage.">
+            <div class="word-flip__inner">
+              <div class="word-flip__face word-flip__front">
+                <p class="kicker">Word of the day</p>
+                <h2 class="word-day__word">${esc(word.word)}</h2>
+                <p class="word-day__pos">${esc(word.pos)} · ${esc(word.category)}</p>
+                <p class="word-flip__hint">Click to reveal meaning &amp; usage</p>
+              </div>
+              <div class="word-flip__face word-flip__back">
+                <p class="kicker">Meaning &amp; usage</p>
+                <h3 class="word-day__back-word">${esc(word.word)}</h3>
+                <p class="word-day__meaning">${esc(word.meaning)}</p>
+                <p class="word-day__usage"><strong>Usage:</strong> ${esc(word.usage || 'Everyday community and maritime usage notes are still being documented.')}</p>
+                <p class="word-flip__hint">Click to flip back</p>
+              </div>
+            </div>
+          </div>` : ''}
       </section>`;
 
     const heroImg = $('.hero__img', root);
@@ -554,6 +716,23 @@
       });
     }
 
+    const wordFlip = $('#word-flip', root);
+    const toggleWordFlip = () => {
+      if (!wordFlip) return;
+      const flipped = wordFlip.classList.toggle('is-flipped');
+      wordFlip.setAttribute('aria-pressed', String(flipped));
+    };
+    const onWordFlipKey = e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleWordFlip();
+      }
+    };
+    if (wordFlip) {
+      wordFlip.addEventListener('click', toggleWordFlip);
+      wordFlip.addEventListener('keydown', onWordFlipKey);
+    }
+
     if (landingObserver) landingObserver.disconnect();
     if ('IntersectionObserver' in window) {
       landingObserver = new IntersectionObserver(entriesList => {
@@ -569,6 +748,16 @@
         if (el) landingObserver.observe(el);
       });
     }
+
+    const stackCleanup = initFeatureStack(root);
+    landingCleanup = () => {
+      if (landingObserver) { landingObserver.disconnect(); landingObserver = null; }
+      if (wordFlip) {
+        wordFlip.removeEventListener('click', toggleWordFlip);
+        wordFlip.removeEventListener('keydown', onWordFlipKey);
+      }
+      if (stackCleanup) stackCleanup();
+    };
   }
 
   function viewAuth(root, mode) {
@@ -843,9 +1032,9 @@
   function viewWika(root) {
     const st = state.wika;
     root.innerHTML = `
-      ${pageHeader('Wika', 'Language Preservation', 'Maranao words and phrases with Filipino and English translations, meanings and usage notes.')}
+      ${pageHeader('Wika', 'Language Preservation', 'Sinama words and phrases with Filipino and English translations, meanings and usage notes.')}
       ${filterBar(`
-        ${searchControl('w-q', 'Search vocabulary', st.q, 'Search Maranao, Filipino or English…')}
+        ${searchControl('w-q', 'Search vocabulary', st.q, 'Search Sinama, Filipino or English…')}
         ${selectControl('w-cat', 'Category', C.vocabCategory, st.category)}
         ${selectControl('w-pos', 'Part of speech', C.vocabPos, st.pos)}
         ${selectControl('w-ctx', 'Context', C.vocabContext, st.context)}
@@ -854,7 +1043,7 @@
       `)}
       <p class="results-count" id="w-count" aria-live="polite"></p>
       <div class="grid grid--3" id="w-list"></div>
-      ${seedNote()}`;
+      ${seedNote('Vocabulary entries are sourced from the Sinama-English Dictionary (sinama.org/projects/educating-sama/sinama-english-dictionary/) and should be verified with Sama Dilaut elders and native speakers.')}`;
 
     const list = $('#w-list', root);
     const draw = () => {
@@ -1084,7 +1273,7 @@
         <aside class="panel panel--soft">
           <h2 class="panel__title">Guidelines</h2>
           <ul class="checklist">
-            <li>Write the Maranao term as it is spoken in your community, and note spelling variants.</li>
+            <li>Write the Sinama term as it is spoken in your community, and note spelling variants.</li>
             <li>Always add a source: an elder, a book, a museum, or your own family tradition.</li>
             <li>Mark uncertain dates as approximate. Do not guess.</li>
             <li>Recipes and practices vary by family — say whose version it is.</li>
@@ -1102,7 +1291,7 @@
         w.hidden = !vals.split('|').includes(type);
       });
       $('label[for="c-title"]', form).firstChild.textContent =
-        { vocabulary: 'Maranao term ', culture: 'Item name ', history: 'Historical topic / title ' }[type];
+        { vocabulary: 'Sinama term ', culture: 'Item name ', history: 'Historical topic / title ' }[type];
     };
     form.elements.type.addEventListener('change', applyType);
     form.addEventListener('reset', () => setTimeout(() => {
@@ -1188,7 +1377,7 @@
           </div>
         </article>`).join('')
         : emptyState(st.status ? `No ${st.status.toLowerCase()} contributions` : 'No contributions yet',
-          'Share a Maranao word, tradition or story with the community.', '<a class="btn btn--primary" href="#/contribute">Make a contribution</a>');
+          'Share a Sinama word, tradition or story with the community.', '<a class="btn btn--primary" href="#/contribute">Make a contribution</a>');
     };
 
     root.addEventListener('click', async e => {
@@ -1295,7 +1484,7 @@
     ];
     const pending = con.filter(c => c.status === 'Pending').sort(byNewest).slice(0, 5);
     root.innerHTML = `
-      ${pageHeader('Administrator', 'Dashboard', 'An overview of SKAMI content, contributions and community.')}
+      ${pageHeader('Administrator', 'Dashboard', 'An overview of LAYAG content, contributions and community.')}
       <div class="grid grid--4 summary">
         ${cards.map(([l, n, p, i, tone]) => `
           <a class="summary-card ${tone ? 'summary-card--' + tone : ''}" href="#${p}">
@@ -1471,14 +1660,14 @@
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
   function viewAdminLanguage(root) {
-    root.innerHTML = pageHeader('Content', 'Language Management', 'Create, update and delete Maranao vocabulary entries.') + '<div id="crud"></div>';
+    root.innerHTML = pageHeader('Content', 'Language Management', 'Create, update and delete Sinama vocabulary entries.') + '<div id="crud"></div>';
     crudPanel($('#crud', root), {
       key: 'vocab', collection: 'vocab', noun: 'word', titleKey: 'word', schema: SCHEMA.vocab,
       defaults: { context: 'General' },
       searchKeys: ['word', 'filipino', 'english', 'meaning'],
       filter: { key: 'category', label: 'Category', options: C.vocabCategory },
       columns: [
-        { label: 'Maranao', render: x => esc(x.word) },
+        { label: 'Sinama', render: x => esc(x.word) },
         { label: 'Filipino', render: x => esc(x.filipino) },
         { label: 'English', render: x => esc(x.english) },
         { label: 'Category', render: x => `${esc(x.category)}<br><small class="muted">${esc(x.pos)} · ${esc(x.context)}</small>` }
@@ -1741,7 +1930,7 @@
   async function boot() {
     applyTheme(Store.getTheme());
     try {
-      if (localStorage.getItem('skami_sidebar_collapsed') === '1') {
+      if (localStorage.getItem('layag_sidebar_collapsed') === '1') {
         document.body.classList.add('is-sidebar-collapsed');
       }
     } catch (e) {}
@@ -1756,7 +1945,7 @@
     try {
       await Store.init();
     } catch (e) {
-      $('#main').innerHTML = `<div class="container section">${emptyState('Storage unavailable', 'SKAMI needs browser localStorage. Please disable private mode or allow site data, then reload.')}</div>`;
+      $('#main').innerHTML = `<div class="container section">${emptyState('Storage unavailable', 'LAYAG needs browser localStorage. Please disable private mode or allow site data, then reload.')}</div>`;
       return;
     }
     const skipLink = $('.skip-link');
@@ -1838,12 +2027,12 @@
     });
     // Keep sessions and theme in sync across tabs (e.g. logout or theme switch in another tab).
     window.addEventListener('storage', e => {
-      if (e.key === 'skami_theme') applyTheme(Store.getTheme());
-      if (e.key === 'skami_session' || e.key === 'skami_users') render();
+      if (e.key === 'layag_theme') applyTheme(Store.getTheme());
+      if (e.key === 'layag_session' || e.key === 'layag_users') render();
     });
     window.addEventListener('hashchange', render);
     render();
   }
 
   document.addEventListener('DOMContentLoaded', boot);
-})(window.SKAMI);
+})(window.LAYAG);
