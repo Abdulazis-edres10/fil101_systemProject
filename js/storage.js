@@ -74,8 +74,38 @@
   }
 
   /* ---------- Analytics ---------- */
+  const DAY_MS = 864e5;
+  const dayKey = value => new Date(value).toISOString().slice(0, 10);
+
   function analytics() {
-    return read(KEYS.analytics, { logins: [], visits: {} });
+    const a = read(KEYS.analytics, { logins: [], visits: {} });
+    a.dailyVisits = a.dailyVisits || {};
+    ensureDailyVisits(a);
+    return a;
+  }
+
+  // Older demo data only has lifetime visit totals. Spread those totals over
+  // the last 14 days (weighted by login activity) so the daily chart is useful.
+  function ensureDailyVisits(a) {
+    a.dailyVisits = a.dailyVisits || {};
+    if (Object.keys(a.dailyVisits).length || !Object.keys(a.visits || {}).length) return;
+    const now = Date.now();
+    const keys = [];
+    const weights = [];
+    for (let i = 13; i >= 0; i--) {
+      const key = dayKey(now - i * DAY_MS);
+      keys.push(key);
+      weights.push(1 + (a.logins || []).filter(l => dayKey(l.at) === key).length * 2);
+    }
+    const totalWeight = weights.reduce((s, w) => s + w, 0);
+    keys.forEach((key, i) => {
+      const row = {};
+      Object.entries(a.visits).forEach(([section, n]) => {
+        row[section] = { admin: 0, visitor: Math.round(n * weights[i] / totalWeight) };
+      });
+      a.dailyVisits[key] = row;
+    });
+    try { write(KEYS.analytics, a); } catch (e) { /* best-effort */ }
   }
 
   function recordLogin(userId) {
@@ -85,9 +115,16 @@
     try { write(KEYS.analytics, a); } catch (e) { /* analytics is best-effort */ }
   }
 
-  function recordVisit(section) {
+  function recordVisit(section, kind) {
     const a = analytics();
+    ensureDailyVisits(a);
     a.visits[section] = (a.visits[section] || 0) + 1;
+    const key = dayKey(Date.now());
+    a.dailyVisits[key] = a.dailyVisits[key] || {};
+    let row = a.dailyVisits[key][section] || { admin: 0, visitor: 0 };
+    if (typeof row === 'number') row = { admin: 0, visitor: row };
+    row[kind === 'admin' ? 'admin' : 'visitor'] = (row[kind === 'admin' ? 'admin' : 'visitor'] || 0) + 1;
+    a.dailyVisits[key][section] = row;
     try { write(KEYS.analytics, a); } catch (e) { /* best-effort */ }
   }
 
@@ -131,7 +168,7 @@
       image: '', createdAt: new Date(now - 3600e3).toISOString(), updatedAt: new Date(now - 3600e3).toISOString()
     }]);
 
-    write(KEYS.analytics, { logins: [], visits: {} });
+    write(KEYS.analytics, { logins: [], visits: {}, dailyVisits: {} });
     remove(KEYS.session);
     write(KEYS.version, S.SEED_VERSION);
   }

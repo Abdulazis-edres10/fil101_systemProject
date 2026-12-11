@@ -16,8 +16,8 @@
 
   /** Per-view filter state, kept while navigating between views. */
   const state = {
-    wika: { q: '', category: '', pos: '', context: '', letter: '' },
-    kultura: { q: '', category: '' },
+    wika: { q: '', category: '', pos: '', context: '', letter: '', page: 1 },
+    kultura: { q: '', category: '', page: 1 },
     kasaysayan: { q: '', section: '', status: '' },
     my: { status: '' },
     adminContrib: { status: 'Pending', type: '' },
@@ -103,7 +103,7 @@
     '/my-contributions':    { title: 'My Contributions', view: viewMyContributions, access: 'user' },
     '/profile':             { title: 'User Profile', view: viewProfile, access: 'user' },
     '/admin':               { title: 'Admin Dashboard', view: viewDashboard, access: 'admin' },
-    '/admin/analytics':     { title: 'Visitor Analytics', view: viewAnalytics, access: 'admin' },
+    '/admin/analytics':     { title: 'Admin Dashboard', view: viewDashboard, access: 'admin' },
     '/admin/language':      { title: 'Language Management', view: viewAdminLanguage, access: 'admin' },
     '/admin/culture':       { title: 'Cultural Content Management', view: viewAdminCulture, access: 'admin' },
     '/admin/history':       { title: 'History Management', view: viewAdminHistory, access: 'admin' },
@@ -128,8 +128,7 @@
     ],
     admin: [
       { group: 'Administration', items: [
-        { path: '/admin', label: 'Dashboard', sub: 'Overview', icon: '▦' },
-        { path: '/admin/analytics', label: 'Visitor Analytics', sub: 'Logins & visits', icon: '▤' },
+        { path: '/admin', label: 'Dashboard', sub: 'Overview & analytics', icon: '▦' },
         { path: '/admin/contributions', label: 'Contributions', sub: 'Review queue', icon: '◷', badge: () => Store.all('contributions').filter(c => c.status === 'Pending').length },
         { path: '/admin/users', label: 'Users', sub: 'Accounts & access', icon: '◉' }
       ] },
@@ -152,6 +151,30 @@
   const go = path => { location.hash = '#' + path; };
   const currentPath = () => (location.hash.replace(/^#/, '') || '/').split('?')[0];
   const homeFor = user => (user && user.role === 'admin' ? '/admin' : '/wika');
+
+  // Only these visitor-facing sections are counted in the daily visit chart.
+  const VISITOR_SECTIONS = [
+    ['Landpage', ['Landpage', 'Home']],
+    ['wika', ['wika', 'Language Preservation']],
+    ['kultura', ['kultura', 'Cultural Heritage Gallery']],
+    ['kasaysayan', ['kasaysayan', 'History']],
+    ['contribution', ['contribution', 'Community Contribution']],
+    ['profile', ['profile', 'User Profile']]
+  ];
+  const sectionForPath = path => {
+    if (path === '/') return 'Landpage';
+    if (path === '/wika') return 'wika';
+    if (path === '/kultura') return 'kultura';
+    if (path === '/kasaysayan') return 'kasaysayan';
+    if (path === '/contribute' || path === '/my-contributions') return 'contribution';
+    if (path === '/profile') return 'profile';
+    return '';
+  };
+  const recordSectionVisit = path => {
+    const section = sectionForPath(path);
+    if (!section) return;
+    Store.recordVisit(section, Auth.current() && Auth.current().role === 'admin' ? 'admin' : 'visitor');
+  };
 
   function render() {
     const path = currentPath();
@@ -180,7 +203,7 @@
     if (existingAuth && typeof existingAuth._setAuthMode === 'function') {
       existingAuth._setAuthMode(path === '/register' ? 'register' : 'login');
       document.title = `${route.title} · LAYAG`;
-      Store.recordVisit(route.title);
+      recordSectionVisit(path);
       return;
     }
     // Each route renders into a fresh container so listeners never accumulate.
@@ -189,7 +212,7 @@
     main.replaceChildren(view);
     route.view(view, user);
     document.title = `${route.title} · LAYAG`;
-    Store.recordVisit(route.title);
+    recordSectionVisit(path);
     main.focus({ preventScroll: true });
     window.scrollTo(0, 0);
     syncTopbarScroll();
@@ -240,6 +263,61 @@
       lastDrawerFocus = null;
       if (target && target.focus) target.focus();
     }
+  }
+
+  function avatarMarkup(user, cls) {
+    return user.avatar
+      ? `<span class="${cls} avatar--photo"><img src="${esc(user.avatar)}" alt=""></span>`
+      : `<span class="${cls}" aria-hidden="true">${esc(initials(user.name))}</span>`;
+  }
+
+  function bindAvatarButtons(scope, user) {
+    $$('[data-change-avatar]', scope).forEach(btn => {
+      btn.addEventListener('click', () => openAvatarPicker(user));
+    });
+  }
+
+  function openAvatarPicker(user) {
+    const dlg = openModal({
+      title: 'Change profile picture',
+      body: `
+        <div class="avatar-picker">
+          <div class="avatar-picker__preview" id="avatar-preview">${avatarMarkup(user, 'avatar avatar--lg')}</div>
+          <div class="field"><label for="avatar-file">Choose an image</label>
+            <input id="avatar-file" type="file" accept="image/*"></div>
+          <p class="muted">JPG, PNG, WebP or GIF up to 5 MB. The image is resized and stored in this browser.</p>
+          ${user.avatar ? '<button type="button" class="btn btn--ghost btn--small" data-remove-avatar>Remove current picture</button>' : ''}
+        </div>`,
+      footer: `<button type="button" class="btn btn--ghost" data-close>Cancel</button>
+               <button type="button" class="btn btn--primary" data-save-avatar>Save picture</button>`
+    });
+
+    let pending = '';
+    const file = $('#avatar-file', dlg);
+    const preview = $('#avatar-preview', dlg);
+    if (file) file.addEventListener('change', async () => {
+      try {
+        if (!file.files || !file.files[0]) return;
+        const src = await UI.readImage(file.files[0]);
+        pending = src;
+        preview.innerHTML = `<span class="avatar avatar--lg avatar--photo"><img src="${esc(src)}" alt=""></span>`;
+      } catch (ex) { toast(ex.message, 'error'); file.value = ''; }
+    });
+    const remove = $('[data-remove-avatar]', dlg);
+    if (remove) remove.addEventListener('click', () => {
+      pending = '__remove__';
+      preview.innerHTML = avatarMarkup({ name: user.name }, 'avatar avatar--lg');
+    });
+    const save = $('[data-save-avatar]', dlg);
+    if (save) save.addEventListener('click', () => {
+      try {
+        if (!pending) throw new Error('Please choose an image first.');
+        Store.update('users', user.id, { avatar: pending === '__remove__' ? '' : pending });
+        closeModal();
+        toast(pending === '__remove__' ? 'Profile picture removed.' : 'Profile picture updated.', 'success');
+        render();
+      } catch (ex) { toast(ex.message, 'error'); }
+    });
   }
 
   function renderChrome(user, path) {
@@ -305,10 +383,11 @@
 
     topnav.innerHTML = `
       <span class="user-chip" title="${esc(user.email)}">
-        <span class="avatar" aria-hidden="true">${esc(initials(displayName))}</span>
+        <button type="button" class="avatar avatar-btn" data-change-avatar aria-label="Change profile picture">${user.avatar ? `<img src="${esc(user.avatar)}" alt="">` : esc(initials(displayName))}</button>
         <span class="user-chip__text"><strong>${esc(displayName)}</strong><small>${esc(user.email)}</small></span>
       </span>
       <button type="button" class="btn btn--ghost btn--small" id="logout-btn">Log out</button>`;
+    bindAvatarButtons(topnav, user);
     $('#logout-btn').addEventListener('click', () => {
       Auth.logout();
       toast('You have been logged out. Salamat!', 'success');
@@ -1035,6 +1114,18 @@
       </select></div>`;
   }
 
+  function pagerHTML(total, page, size) {
+    const pages = Math.max(1, Math.ceil(total / size));
+    if (pages <= 1) return '';
+    const cur = Math.max(1, Math.min(page || 1, pages));
+    const btn = (p, label, opts) => `<button type="button" class="pager__btn ${opts.active ? 'is-active' : ''}" data-page="${p}" ${opts.disabled ? 'disabled' : ''} ${opts.active ? 'aria-current="page"' : ''} aria-label="${opts.aria || label}">${label}</button>`;
+    let nums = '';
+    for (let i = 1; i <= pages; i++) nums += btn(i, String(i), { active: i === cur, aria: `Page ${i}` });
+    return `<nav class="pager" aria-label="Pagination">
+      ${btn(cur - 1, '‹', { disabled: cur === 1, aria: 'Previous page' })}${nums}${btn(cur + 1, '›', { disabled: cur === pages, aria: 'Next page' })}
+    </nav>`;
+  }
+
   /* ---------- Wika ---------- */
   function viewWika(root) {
     const st = state.wika;
@@ -1052,6 +1143,7 @@
       </div>
       <p class="results-count" id="w-count" aria-live="polite"></p>
       <div class="wika-grid" id="w-list"></div>
+      <div id="w-pager"></div>
       ${seedNote('Vocabulary entries are sourced from the Sinama-English Dictionary (sinama.org/projects/educating-sama/sinama-english-dictionary/) and should be verified with Sama Dilaut elders and native speakers.')}`;
 
     const list = $('#w-list', root);
@@ -1071,8 +1163,12 @@
         (!st.context || v.context === st.context) &&
         (!st.letter || norm(v.word).charAt(0) === st.letter));
       items.sort((a, b) => a.word.localeCompare(b.word));
+      const perPage = 12;
+      const pages = Math.max(1, Math.ceil(items.length / perPage));
+      st.page = Math.max(1, Math.min(st.page || 1, pages));
       $('#w-count', root).textContent = `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`;
-      list.innerHTML = items.length ? items.map(v => `
+      $('#w-pager', root).innerHTML = pagerHTML(items.length, st.page, perPage);
+      list.innerHTML = items.length ? items.slice((st.page - 1) * perPage, st.page * perPage).map(v => `
         <article class="wika-card" data-id="${v.id}" tabindex="0" role="button" aria-label="View details for ${esc(v.word)}">
           <h3 class="wika-card__word">${esc(String(v.word).toUpperCase())}</h3>
           <span class="wika-card__pos">${esc(v.pos)}</span>
@@ -1090,15 +1186,20 @@
       const b = e.target.closest('[data-letter]');
       if (!b) return;
       st.letter = st.letter === b.dataset.letter ? '' : b.dataset.letter;
+      st.page = 1;
       syncAlpha();
       draw();
+    });
+    $('#w-pager', root).addEventListener('click', e => {
+      const b = e.target.closest('[data-page]');
+      if (b) { st.page = Number(b.dataset.page); draw(); }
     });
     const openFromEvent = e => {
       const card = e.target.closest('.wika-card');
       if (card) showVocab(Store.byId('vocab', card.dataset.id));
     };
     list.addEventListener('click', e => {
-      if (e.target.closest('[data-clear]')) { Object.assign(st, { q: '', category: '', pos: '', context: '', letter: '' }); syncAlpha(); viewWika(root); return; }
+      if (e.target.closest('[data-clear]')) { Object.assign(st, { q: '', category: '', pos: '', context: '', letter: '', page: 1 }); syncAlpha(); viewWika(root); return; }
       openFromEvent(e);
     });
     list.addEventListener('keydown', e => {
@@ -1209,7 +1310,7 @@
     Object.entries(map).forEach(([id, key]) => {
       const el = $('#' + id, root);
       if (!el) return;
-      const handler = () => { st[key] = el.value; draw(); };
+      const handler = () => { st[key] = el.value; if ('page' in st) st.page = 1; draw(); };
       el.addEventListener(el.type === 'search' ? 'input' : 'change', el.type === 'search' ? debounce(handler, 150) : handler);
     });
   }
@@ -1228,6 +1329,7 @@
       <div id="k-note"></div>
       <p class="results-count" id="k-count" aria-live="polite"></p>
       <div class="kultura-grid" id="k-list"></div>
+      <div id="k-pager"></div>
       ${seedNote()}`;
 
     const list = $('#k-list', root);
@@ -1238,8 +1340,12 @@
         matches(c, ['name', 'subtype', 'description', 'significance', 'materials', 'ingredients', 'uses', 'origin'], q));
       $$('.chip', root).forEach(ch => ch.setAttribute('aria-pressed', String(ch.dataset.cat === st.category)));
       $('#k-note', root).innerHTML = st.category === 'food' ? foodNote() : '';
+      const perPage = 12;
+      const pages = Math.max(1, Math.ceil(items.length / perPage));
+      st.page = Math.max(1, Math.min(st.page || 1, pages));
       $('#k-count', root).textContent = `${items.length} ${items.length === 1 ? 'item' : 'items'}`;
-      list.innerHTML = items.length ? items.map(c => `
+      $('#k-pager', root).innerHTML = pagerHTML(items.length, st.page, perPage);
+      list.innerHTML = items.length ? items.slice((st.page - 1) * perPage, st.page * perPage).map(c => `
         <article class="kultura-card" data-id="${c.id}" tabindex="0" role="button" aria-label="View details for ${esc(c.name)}">
           <div class="kultura-card__art">${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy">` : art(c.category, c.name)}</div>
           <p class="kultura-card__cat">${esc(C.culture[c.category] || c.category)}</p>
@@ -1251,7 +1357,11 @@
 
     $('#k-chips', root).addEventListener('click', e => {
       const ch = e.target.closest('[data-cat]');
-      if (ch) { st.category = ch.dataset.cat; draw(); }
+      if (ch) { st.category = ch.dataset.cat; st.page = 1; draw(); }
+    });
+    $('#k-pager', root).addEventListener('click', e => {
+      const b = e.target.closest('[data-page]');
+      if (b) { st.page = Number(b.dataset.page); draw(); }
     });
     bindFilters(root, st, { 'k-q': 'q' }, draw);
     const openFromEvent = e => {
@@ -1357,19 +1467,18 @@
         ${sections.map(s => `<button type="button" class="chip" data-sec="${s.value}" aria-pressed="${st.section === s.value}">${esc(s.label)}</button>`).join('')}
       </div>
       ${filterBar(searchControl('h-q', 'Search history', st.q, 'Search topics and timeline…'))}
-      <div class="history-layout">
-        <section aria-labelledby="h-topics-title">
-          <h2 id="h-topics-title" class="section__title">Topics</h2>
-          <div id="h-list" class="stack"></div>
-        </section>
-        <section aria-labelledby="h-tl-title" class="timeline-wrap">
-          <div class="timeline-head">
-            <h2 id="h-tl-title" class="section__title">Historical Timeline</h2>
-            ${selectControl('h-status', 'Show', C.timelineStatus, st.status, 'All events')}
-          </div>
-          <ol class="timeline" id="h-timeline"></ol>
-        </section>
-      </div>
+      <section aria-labelledby="h-tl-title" class="timeline-wrap">
+        <div class="timeline-head">
+          <h2 id="h-tl-title" class="section__title">Historical Timeline</h2>
+        </div>
+        <p class="timeline-hint">Scroll sideways to explore the events</p>
+        <div class="timeline" id="h-timeline"><ol class="timeline__track"></ol></div>
+      </section>
+
+      <section class="topics-section" aria-labelledby="h-topics-title">
+        <h2 id="h-topics-title" class="section__title">Topics</h2>
+        <div id="h-list" class="history-cards"></div>
+      </section>
       ${seedNote('Dates marked “Needs local verification” are approximate or unconfirmed. Editors should confirm them with historians and primary sources before publication.')}`;
 
     const draw = () => {
@@ -1383,40 +1492,97 @@
       $('#h-list', root).innerHTML = groups.length ? groups.map(g => `
         <div class="history-group">
           <h3 class="history-group__title">${esc(g.s.label)}</h3>
-          ${g.items.map(h => `
-            <details class="entry">
-              <summary>
-                <span class="entry__title">${esc(h.title)}</span>
-                ${h.period ? `<span class="entry__period">${esc(h.period)}</span>` : ''}
-                <span class="entry__summary">${esc(h.summary)}</span>
-              </summary>
-              <div class="entry__body">
-                ${h.details ? `<p>${esc(h.details)}</p>` : ''}
-                ${dl([['Contributed by', h.contributedBy], ['Reference / source', h.source]])}
-              </div>
-            </details>`).join('')}
+          <div class="history-cards__row">
+            ${g.items.map(h => `
+              <article class="history-card" tabindex="0" role="button" aria-label="View details for ${esc(h.title)}">
+                <div class="history-card__inner">
+                  <div class="history-card__face history-card__front">
+                    <p class="history-card__cat">${esc(g.s.label)}</p>
+                    <h4 class="history-card__title">${esc(h.title)}</h4>
+                    ${h.period ? `<span class="history-card__period">${esc(h.period)}</span>` : ''}
+                    <p class="history-card__summary">${esc(h.summary)}</p>
+                    <span class="history-card__hint">Click to reveal details</span>
+                  </div>
+                  <div class="history-card__face history-card__back">
+                    <p class="history-card__cat">${esc(g.s.label)}</p>
+                    <h4 class="history-card__title">${esc(h.title)}</h4>
+                    <p class="history-card__details">${esc(h.details || h.summary)}</p>
+                    ${dl([['Contributed by', h.contributedBy], ['Reference / source', h.source]])}
+                    <span class="history-card__hint">Click to flip back</span>
+                  </div>
+                </div>
+              </article>`).join('')}
+          </div>
         </div>`).join('')
         : emptyState('No topics match', 'Try another keyword or section.');
 
       const tl = Store.all('timeline').filter(t =>
         (!st.status || t.status === st.status) && matches(t, ['title', 'description', 'date'], q));
-      $('#h-timeline', root).innerHTML = tl.length ? tl.map(t => `
+      $('.timeline__track', root).innerHTML = tl.length ? tl.map(t => `
         <li class="timeline__item ${t.status === 'Widely documented' ? '' : 'is-unverified'}">
-          <span class="timeline__dot" aria-hidden="true"></span>
           <p class="timeline__date">${esc(t.date)}</p>
           <h3 class="timeline__title">${esc(t.title)}</h3>
-          <p>${esc(t.description)}</p>
+          <p class="timeline__desc">${esc(t.description)}</p>
           <span class="badge ${t.status === 'Widely documented' ? 'badge--approved' : 'badge--pending'}">${t.status === 'Widely documented' ? '✓' : '?'} ${esc(t.status)}</span>
         </li>`).join('')
         : `<li class="timeline__empty">${emptyState('No timeline events match', '')}</li>`;
+
+      timelineCards = $$('.timeline__item', timeline);
+      updateTimelineScale();
+    };
+
+    const timeline = $('#h-timeline', root);
+    let timelineCards = [];
+    const updateTimelineScale = () => {
+      if (!timeline || !timelineCards.length) return;
+      const track = $('.timeline__track', timeline);
+      const trackLeft = track ? track.offsetLeft : 0;
+      const center = timeline.scrollLeft + timeline.clientWidth / 2;
+      timelineCards.forEach(item => {
+        const itemCenter = trackLeft + item.offsetLeft + item.offsetWidth / 2;
+        const dist = Math.min(Math.abs(itemCenter - center) / (timeline.clientWidth / 2 || 1), 1.6);
+        const scale = Math.max(0.74, 1 - dist * 0.32);
+        item.style.transform = `scale(${scale.toFixed(4)})`;
+        item.style.opacity = String(Math.max(0.5, 1 - dist * 0.3));
+      });
+    };
+    const centerFirstEvent = () => {
+      const first = timelineCards[0];
+      if (first && timeline) {
+        const track = $('.timeline__track', timeline);
+        const left = (track ? track.offsetLeft : 0) + first.offsetLeft;
+        timeline.scrollLeft = left - (timeline.clientWidth - first.offsetWidth) / 2;
+      }
     };
 
     $('#h-chips', root).addEventListener('click', e => {
       const ch = e.target.closest('[data-sec]');
       if (ch) { st.section = ch.dataset.sec; draw(); }
     });
-    bindFilters(root, st, { 'h-q': 'q', 'h-status': 'status' }, draw);
+    bindFilters(root, st, { 'h-q': 'q' }, draw);
+    if (timeline) {
+      timeline.addEventListener('scroll', updateTimelineScale, { passive: true });
+      const onTimelineResize = () => {
+        if (document.contains(timeline)) updateTimelineScale();
+        else window.removeEventListener('resize', onTimelineResize);
+      };
+      window.addEventListener('resize', onTimelineResize, { passive: true });
+    }
+    const toggleFlip = e => {
+      const card = e.target.closest('.history-card');
+      if (card) card.classList.toggle('is-flipped');
+    };
+    const list = $('#h-list', root);
+    list.addEventListener('click', toggleFlip);
+    list.addEventListener('keydown', e => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.history-card')) {
+        e.preventDefault();
+        toggleFlip(e);
+      }
+    });
     draw();
+    centerFirstEvent();
+    updateTimelineScale();
   }
 
   /* ---------- Community contribution ---------- */
@@ -1569,7 +1735,7 @@
       ${pageHeader('Account', 'User Profile', 'Manage your account information.')}
       <div class="profile-layout">
         <aside class="panel profile-card">
-          <span class="avatar avatar--lg" aria-hidden="true">${esc(initials(user.name))}</span>
+          <button type="button" class="avatar avatar--lg avatar-btn" data-change-avatar aria-label="Change profile picture">${user.avatar ? `<img src="${esc(user.avatar)}" alt="">` : esc(initials(user.name))}</button>
           <h2>${esc(user.name)}</h2>
           <p class="muted">${esc(user.email)}</p>
           ${badge(user.role === 'admin' ? 'admin' : 'user')}
@@ -1600,6 +1766,8 @@
           </form>
         </div>
       </div>`;
+
+    bindAvatarButtons(root, user);
 
     $('#p-form', root).addEventListener('submit', e => {
       e.preventDefault();
@@ -1645,8 +1813,55 @@
       ['Registered users', users.length, '/admin/users', '◉']
     ];
     const pending = con.filter(c => c.status === 'Pending').sort(byNewest).slice(0, 5);
+
+    // Daily analytics — visitor section visits and logins (last 14 days).
+    const a = Store.analytics();
+    const now = Date.now();
+    const days = [];
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(now - i * 864e5);
+      const key = d.toISOString().slice(0, 10);
+      days.push({
+        key,
+        label: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+        logins: a.logins.filter(l => String(l.at).slice(0, 10) === key).length,
+        sections: a.dailyVisits[key] || {}
+      });
+    }
+    // Only visitor activity in these six sections is counted.
+    const sectionNames = VISITOR_SECTIONS.map(([label]) => label);
+    const aliases = Object.fromEntries(VISITOR_SECTIONS);
+    const palette = ['#E3BD67', '#C5A46D', '#D4A02A', '#8C6B3F', '#F0D58A', '#A97E3C'];
+    const visitorCount = (day, name) => {
+      let total = 0;
+      (aliases[name] || [name]).forEach(key => {
+        const row = day.sections[key];
+        if (!row) return;
+        total += typeof row === 'number' ? row : (row.visitor || 0);
+      });
+      return total;
+    };
+    const dayTotal = day => sectionNames.reduce((s, n) => s + visitorCount(day, n), 0);
+    const maxDaily = Math.max(1, ...days.map(dayTotal));
+    const maxLogins = Math.max(1, ...days.map(d => d.logins));
+    const legend = sectionNames.map((n, i) => `<span class="chart-legend__item"><i style="background:${palette[i % palette.length]}"></i>${esc(n)}</span>`).join('');
+    const visitChart = sectionNames.length ? `
+      <div class="stack-bars" role="img" aria-label="Stacked bar chart of visitor section visits per day for the last 14 days">
+        ${days.map((day, i) => `
+          <div class="stack-bars__col">
+            ${sectionNames.map((name, si) => {
+              const n = visitorCount(day, name);
+              return n ? `<span class="stack-bars__seg" style="height:${(n / maxDaily * 100).toFixed(2)}%;background:${palette[si % palette.length]}" data-tip="${esc(name)} — ${esc(day.label)}: ${n} visit${n === 1 ? '' : 's'}"></span>` : '';
+            }).join('')}
+            <span class="stack-bars__label">${(13 - i) % 2 === 0 ? esc(day.label) : ''}</span>
+          </div>`).join('')}
+        <span class="stack-bars__max" aria-hidden="true">${maxDaily}</span>
+      </div>
+      <div class="chart-legend">${legend}</div>`
+      : emptyState('No visits recorded yet', 'Visits are counted as visitors open each module.');
+
     root.innerHTML = `
-      ${pageHeader('Administrator', 'Dashboard', 'An overview of LAYAG content, contributions and community.')}
+      ${pageHeader('Administrator', 'Dashboard', 'An overview of LAYAG content, contributions and community, with daily visit and login analytics.')}
       <div class="grid grid--4 summary">
         ${cards.map(([l, n, p, i, tone]) => `
           <a class="summary-card ${tone ? 'summary-card--' + tone : ''}" href="#${p}">
@@ -1655,6 +1870,25 @@
             <span class="summary-card__label">${esc(l)}</span>
           </a>`).join('')}
       </div>
+
+      <div class="chart-grid">
+        <section class="panel chart-panel">
+          <div class="panel__head"><h2 class="panel__title">Visitor section visits per day</h2><small class="muted">Last 14 days</small></div>
+          ${visitChart}
+        </section>
+        <section class="panel chart-panel">
+          <div class="panel__head"><h2 class="panel__title">Logins per day</h2><small class="muted">Last 14 days</small></div>
+          <div class="vbars" role="img" aria-label="Column chart of logins per day for the last 14 days.">
+            ${days.map((d, i) => `
+              <div class="vbars__col" tabindex="0" data-tip="${esc(d.label)}: ${d.logins} login${d.logins === 1 ? '' : 's'}">
+                <span class="vbars__bar" style="height:${d.logins ? Math.max(4, d.logins / maxLogins * 100) : 0}%"></span>
+                <span class="vbars__label">${(13 - i) % 2 === 0 ? esc(d.label) : ''}</span>
+              </div>`).join('')}
+            <span class="vbars__max" aria-hidden="true">${maxLogins}</span>
+          </div>
+        </section>
+      </div>
+
       <div class="split">
         <section class="panel">
           <div class="panel__head"><h2 class="panel__title">Awaiting review</h2><a class="link-arrow" href="#/admin/contributions">Open queue</a></div>
@@ -1672,81 +1906,10 @@
       </div>`;
   }
 
-  /* ---------- Visitor Analytics ---------- */
-  function viewAnalytics(root) {
-    const a = Store.analytics();
-    const users = Store.all('users');
-    const now = Date.now();
-    const week = a.logins.filter(l => now - new Date(l.at) < 7 * 864e5).length;
-    const unique = new Set(a.logins.map(l => l.userId)).size;
-    const visits = Object.entries(a.visits).sort((x, y) => y[1] - x[1]);
-    const totalVisits = visits.reduce((s, [, n]) => s + n, 0);
-
-    // Logins per day, last 14 days
-    const days = [];
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date(now - i * 864e5);
-      const key = d.toISOString().slice(0, 10);
-      days.push({ key, label: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
-        n: a.logins.filter(l => l.at.slice(0, 10) === key).length });
-    }
-    const maxDay = Math.max(1, ...days.map(d => d.n));
-    const maxVisit = Math.max(1, ...visits.map(v => v[1]));
-    const recent = a.logins.slice().reverse().slice(0, 12);
-
-    root.innerHTML = `
-      ${pageHeader('Administrator', 'Visitor Analytics', 'Registered users, login sessions and section visits recorded in this browser.')}
-      <div class="grid grid--4 summary">
-        ${[['Registered users', users.length], ['Login sessions (all time)', a.logins.length], ['Logins in last 7 days', week], ['Section visits', totalVisits]]
-          .map(([l, n]) => `<div class="summary-card"><span class="summary-card__num">${n}</span><span class="summary-card__label">${l}</span></div>`).join('')}
-      </div>
-
-      <div class="split">
-        <section class="panel" aria-labelledby="chart-visits">
-          <h2 class="panel__title" id="chart-visits">Section visits</h2>
-          ${visits.length ? `
-            <ul class="hbars" role="list">
-              ${visits.map(([name, n]) => `
-                <li class="hbars__row" tabindex="0" data-tip="${esc(name)}: ${n} visit${n === 1 ? '' : 's'} (${Math.round(n / totalVisits * 100)}%)">
-                  <span class="hbars__label">${esc(name)}</span>
-                  <span class="hbars__track"><span class="hbars__bar" style="width:${Math.max(2, n / maxVisit * 100)}%"></span></span>
-                  <span class="hbars__value">${n}</span>
-                </li>`).join('')}
-            </ul>` : emptyState('No visits recorded yet', 'Visits are counted as people open each module.')}
-        </section>
-
-        <section class="panel" aria-labelledby="chart-logins">
-          <h2 class="panel__title" id="chart-logins">Logins per day <small class="muted">(last 14 days)</small></h2>
-          <div class="vbars" role="img" aria-label="Column chart of logins per day for the last 14 days; see table below for values.">
-            ${days.map((d, i) => `
-              <div class="vbars__col" tabindex="0" data-tip="${esc(d.label)}: ${d.n} login${d.n === 1 ? '' : 's'}">
-                <span class="vbars__bar" style="height:${d.n ? Math.max(4, d.n / maxDay * 100) : 0}%"></span>
-                <span class="vbars__label">${(13 - i) % 2 === 0 ? esc(d.label) : ''}</span>
-              </div>`).join('')}
-            <span class="vbars__max" aria-hidden="true">${maxDay}</span>
-          </div>
-          <details class="table-toggle">
-            <summary>View as table</summary>
-            <table class="table table--compact"><thead><tr><th scope="col">Date</th><th scope="col">Logins</th></tr></thead>
-            <tbody>${days.map(d => `<tr><td>${esc(d.label)}</td><td>${d.n}</td></tr>`).join('')}</tbody></table>
-          </details>
-        </section>
-      </div>
-
-      <section class="panel" aria-labelledby="recent-logins">
-        <h2 class="panel__title" id="recent-logins">Recent login sessions <small class="muted">· ${unique} unique user${unique === 1 ? '' : 's'}</small></h2>
-        ${recent.length ? `<div class="table-wrap"><table class="table">
-          <thead><tr><th scope="col">User</th><th scope="col">Role</th><th scope="col">Logged in</th></tr></thead>
-          <tbody>${recent.map(l => {
-            const u = users.find(x => x.id === l.userId);
-            return `<tr><td>${esc(u ? u.name : 'Deleted user')}<br><small class="muted">${esc(u ? u.email : '')}</small></td><td>${u ? badge(u.role) : '—'}</td><td>${esc(fmtDate(l.at))}</td></tr>`;
-          }).join('')}</tbody></table></div>` : emptyState('No logins recorded yet', '')}
-      </section>`;
-  }
-
   /* ---------- Generic CRUD panel ---------- */
   function crudPanel(host, cfg) {
-    const st = state.crud[cfg.key] = state.crud[cfg.key] || { q: '', filter: '' };
+    const st = state.crud[cfg.key] = state.crud[cfg.key] || { q: '', filter: '', page: 1 };
+    if (st.page == null) st.page = 1;
     host.innerHTML = `
       <div class="crud">
         <div class="crud__bar">
@@ -1756,17 +1919,22 @@
         </div>
         <p class="results-count" data-count aria-live="polite"></p>
         <div class="table-wrap" data-table></div>
+        <div data-pager></div>
       </div>`;
 
     const draw = () => {
       const q = norm(st.q);
       const items = Store.all(cfg.collection).filter(x =>
         matches(x, cfg.searchKeys, q) && (!cfg.filter || !st.filter || x[cfg.filter.key] === st.filter));
+      const perPage = 10;
+      const pages = Math.max(1, Math.ceil(items.length / perPage));
+      st.page = Math.max(1, Math.min(st.page, pages));
       $('[data-count]', host).textContent = `${items.length} ${cfg.noun}${items.length === 1 ? '' : 's'}`;
+      $('[data-pager]', host).innerHTML = pagerHTML(items.length, st.page, perPage);
       $('[data-table]', host).innerHTML = items.length ? `
         <table class="table">
           <thead><tr>${cfg.columns.map(c => `<th scope="col">${esc(c.label)}</th>`).join('')}<th scope="col" class="t-right">Actions</th></tr></thead>
-          <tbody>${items.map(x => `<tr>
+          <tbody>${items.slice((st.page - 1) * perPage, st.page * perPage).map(x => `<tr>
             ${cfg.columns.map((c, i) => `<td data-label="${esc(c.label)}">${i === 0 ? `<strong>${c.render(x)}</strong>` : c.render(x)}</td>`).join('')}
             <td class="t-right t-actions">
               <button type="button" class="btn btn--ghost btn--small" data-edit="${x.id}" aria-label="Edit ${esc(x[cfg.titleKey])}">Edit</button>
@@ -1802,6 +1970,8 @@
     };
 
     host.addEventListener('click', async e => {
+      const pg = e.target.closest('[data-page]');
+      if (pg) { st.page = Number(pg.dataset.page); draw(); return; }
       if (e.target.closest('[data-add]')) return openForm(null);
       const ed = e.target.closest('[data-edit]');
       if (ed) return openForm(Store.byId(cfg.collection, ed.dataset.edit));
