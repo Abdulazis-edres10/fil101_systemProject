@@ -16,7 +16,7 @@
 
   /** Per-view filter state, kept while navigating between views. */
   const state = {
-    wika: { q: '', category: '', pos: '', context: '', sort: 'az' },
+    wika: { q: '', category: '', pos: '', context: '', letter: '' },
     kultura: { q: '', category: '' },
     kasaysayan: { q: '', section: '', status: '' },
     my: { status: '' },
@@ -171,6 +171,8 @@
     }
 
     closeModal();
+    closeVocabOverlay();
+    closeCultureOverlay();
     if (landingCleanup) { landingCleanup(); landingCleanup = null; }
     renderChrome(user, path);
     const main = $('#main');
@@ -249,6 +251,8 @@
     const drawerActions = $('#landing-drawer-actions');
     const isLanding = path === '/';
     const isAuth = path === '/login' || path === '/register';
+    const displayName = user ? (String(user.name || '').replace(/^LAYAG\s+/i, '') || user.name) : '';
+    const roleLabel = user ? (user.role === 'admin' ? 'Administrator' : 'Registered User') : '';
 
     document.body.classList.toggle('is-landing', isLanding);
     document.body.classList.toggle('is-auth', isAuth);
@@ -276,11 +280,11 @@
       } else {
         const dash = `#${homeFor(user)}`;
         topnav.innerHTML = `
-          <span class="landing-user-name" title="${esc(user.email)}">${esc(user.name)}</span>
+          <span class="landing-user-name" title="${esc(user.email)}">${esc(displayName)}</span>
           <a class="btn btn--landing-gold" href="${dash}">Go to dashboard</a>`;
         if (drawerActions) {
           drawerActions.innerHTML = `
-            <p class="landing-drawer__user">${esc(user.name)} · ${user.role === 'admin' ? 'Administrator' : 'Registered User'}</p>
+            <p class="landing-drawer__user">${esc(displayName)} · ${esc(roleLabel)}</p>
             <a class="btn btn--landing-gold btn--block btn--lg" href="${dash}">Go to dashboard</a>`;
         }
       }
@@ -301,8 +305,8 @@
 
     topnav.innerHTML = `
       <span class="user-chip" title="${esc(user.email)}">
-        <span class="avatar" aria-hidden="true">${esc(initials(user.name))}</span>
-        <span class="user-chip__text"><strong>${esc(user.name)}</strong><small>${user.role === 'admin' ? 'Administrator' : 'Registered User'}</small></span>
+        <span class="avatar" aria-hidden="true">${esc(initials(displayName))}</span>
+        <span class="user-chip__text"><strong>${esc(displayName)}</strong><small>${esc(user.email)}</small></span>
       </span>
       <button type="button" class="btn btn--ghost btn--small" id="logout-btn">Log out</button>`;
     $('#logout-btn').addEventListener('click', () => {
@@ -316,7 +320,8 @@
     side.innerHTML = `
       <div class="sidenav__head">
         <a href="#/" class="sidenav__brand sidenav__logo-wrap" aria-label="LAYAG home">
-          <span class="sidenav__wordmark">LAYAG</span>
+          <img class="sidenav__logo" src="assets/logo.png" alt="LAYAG" width="1000" height="500">
+          <span class="sidenav__wordmark" hidden>LAYAG</span>
         </a>
         <button type="button" class="sidenav__toggle" id="sidebar-collapse" aria-label="${collapsed ? 'Expand sidebar' : 'Collapse sidebar'}" aria-expanded="${String(!collapsed)}" title="${collapsed ? 'Expand sidebar' : 'Collapse sidebar'}">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -444,6 +449,8 @@
      ===================================================================== */
   let landingObserver = null;
   let landingCleanup = null;
+  let vocabOverlay = null;
+  let cultureOverlay = null;
 
   function initFeatureStack(root) {
     const stack = $('#features-stack', root);
@@ -1031,6 +1038,7 @@
   /* ---------- Wika ---------- */
   function viewWika(root) {
     const st = state.wika;
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
     root.innerHTML = `
       ${pageHeader('Wika', 'Language Preservation', 'Sinama words and phrases with Filipino and English translations, meanings and usage notes.')}
       ${filterBar(`
@@ -1038,63 +1046,157 @@
         ${selectControl('w-cat', 'Category', C.vocabCategory, st.category)}
         ${selectControl('w-pos', 'Part of speech', C.vocabPos, st.pos)}
         ${selectControl('w-ctx', 'Context', C.vocabContext, st.context)}
-        <div class="field field--inline"><label for="w-sort">Sort</label>
-          <select id="w-sort"><option value="az" ${st.sort === 'az' ? 'selected' : ''}>A–Z</option><option value="new" ${st.sort === 'new' ? 'selected' : ''}>Newest</option></select></div>
       `)}
+      <div class="wika-alpha" id="w-alpha" role="group" aria-label="Filter by first letter">
+        ${alphabet.map(l => `<button type="button" class="wika-alpha__btn ${st.letter === l ? 'is-active' : ''}" data-letter="${l}" aria-pressed="${st.letter === l}">${l}</button>`).join('')}
+      </div>
       <p class="results-count" id="w-count" aria-live="polite"></p>
-      <div class="grid grid--3" id="w-list"></div>
+      <div class="wika-grid" id="w-list"></div>
       ${seedNote('Vocabulary entries are sourced from the Sinama-English Dictionary (sinama.org/projects/educating-sama/sinama-english-dictionary/) and should be verified with Sama Dilaut elders and native speakers.')}`;
 
     const list = $('#w-list', root);
+    const alpha = $('#w-alpha', root);
+    const syncAlpha = () => $$('.wika-alpha__btn', alpha).forEach(b => {
+      const on = b.dataset.letter === st.letter;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+
     const draw = () => {
       const q = norm(st.q);
-      let items = Store.all('vocab').filter(v =>
+      const items = Store.all('vocab').filter(v =>
         matches(v, ['word', 'filipino', 'english', 'meaning', 'usage'], q) &&
         (!st.category || v.category === st.category) &&
         (!st.pos || v.pos === st.pos) &&
-        (!st.context || v.context === st.context));
-      items.sort(st.sort === 'az' ? (a, b) => a.word.localeCompare(b.word) : byNewest);
+        (!st.context || v.context === st.context) &&
+        (!st.letter || norm(v.word).charAt(0) === st.letter));
+      items.sort((a, b) => a.word.localeCompare(b.word));
       $('#w-count', root).textContent = `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`;
       list.innerHTML = items.length ? items.map(v => `
-        <article class="card card--word">
-          <button type="button" class="card__hit" data-id="${v.id}" aria-label="View details for ${esc(v.word)}"></button>
-          <div class="card__body">
-            <div class="card__meta"><span class="tag">${esc(v.pos)}</span>${v.context && v.context !== 'General' ? `<span class="tag tag--gold">${esc(v.context)}</span>` : ''}</div>
-            <h3 class="word">${esc(v.word)}</h3>
-            <dl class="trans">
-              <div><dt>Filipino</dt><dd>${esc(v.filipino)}</dd></div>
-              <div><dt>English</dt><dd>${esc(v.english)}</dd></div>
-            </dl>
-            <p class="muted">${esc(truncate(v.meaning, 120))}</p>
-            <p class="card__foot">${esc(v.category)}</p>
+        <article class="wika-card" data-id="${v.id}" tabindex="0" role="button" aria-label="View details for ${esc(v.word)}">
+          <h3 class="wika-card__word">${esc(String(v.word).toUpperCase())}</h3>
+          <span class="wika-card__pos">${esc(v.pos)}</span>
+          <div class="wika-card__trans">
+            <span class="wika-card__fil">${esc(v.filipino)}</span>
+            <span class="wika-card__en">${esc(v.english)}</span>
           </div>
+          <span class="wika-card__cat">${esc(v.category)}</span>
         </article>`).join('')
-        : emptyState('No words found', 'Try a different search term or clear the filters.', '<button type="button" class="btn btn--ghost" data-clear>Clear filters</button>');
+        : emptyState('No words found', 'Try a different search term, letter or filters.', '<button type="button" class="btn btn--ghost" data-clear>Clear filters</button>');
     };
 
-    bindFilters(root, st, { 'w-q': 'q', 'w-cat': 'category', 'w-pos': 'pos', 'w-ctx': 'context', 'w-sort': 'sort' }, draw);
+    bindFilters(root, st, { 'w-q': 'q', 'w-cat': 'category', 'w-pos': 'pos', 'w-ctx': 'context' }, draw);
+    alpha.addEventListener('click', e => {
+      const b = e.target.closest('[data-letter]');
+      if (!b) return;
+      st.letter = st.letter === b.dataset.letter ? '' : b.dataset.letter;
+      syncAlpha();
+      draw();
+    });
+    const openFromEvent = e => {
+      const card = e.target.closest('.wika-card');
+      if (card) showVocab(Store.byId('vocab', card.dataset.id));
+    };
     list.addEventListener('click', e => {
-      if (e.target.closest('[data-clear]')) { Object.assign(st, { q: '', category: '', pos: '', context: '' }); viewWika(root); return; }
-      const b = e.target.closest('[data-id]');
-      if (b) showVocab(Store.byId('vocab', b.dataset.id));
+      if (e.target.closest('[data-clear]')) { Object.assign(st, { q: '', category: '', pos: '', context: '', letter: '' }); syncAlpha(); viewWika(root); return; }
+      openFromEvent(e);
+    });
+    list.addEventListener('keydown', e => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.wika-card')) { e.preventDefault(); openFromEvent(e); }
     });
     draw();
   }
 
+  function closeVocabOverlay() {
+    if (!vocabOverlay) return;
+    const el = vocabOverlay;
+    vocabOverlay = null;
+    if (el._onKey) document.removeEventListener('keydown', el._onKey);
+    if (el._onResize) window.removeEventListener('resize', el._onResize);
+    el.classList.remove('is-open');
+    document.body.classList.remove('vocab-open');
+    const remove = () => el.remove();
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) remove();
+    else setTimeout(remove, 360);
+  }
+
   function showVocab(v) {
     if (!v) return;
-    openModal({
-      title: v.word,
-      body: `
-        <div class="detail">
-          <div class="card__meta"><span class="tag">${esc(v.pos)}</span><span class="tag">${esc(v.category)}</span><span class="tag tag--gold">${esc(v.context || 'General')}</span></div>
-          <dl class="trans trans--lg">
-            <div><dt>Filipino</dt><dd>${esc(v.filipino)}</dd></div>
-            <div><dt>English</dt><dd>${esc(v.english)}</dd></div>
-          </dl>
-          ${dl([['Meaning', v.meaning], ['Usage notes', v.usage], ['Contributed by', v.contributedBy], ['Reference / source', v.source]])}
-        </div>`
-    });
+    closeVocabOverlay();
+
+    const overlay = document.createElement('div');
+    overlay.className = 'vocab-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', `${v.word} — word details`);
+    overlay.innerHTML = `
+      <button type="button" class="vocab-overlay__close" aria-label="Close word details">✕</button>
+      <div class="vocab-overlay__scroll">
+        <div class="vocab-overlay__content">
+          <div class="vocab-hero">
+            <p class="vocab-kicker">${esc(v.category)}</p>
+            <h2 class="vocab-word">${esc(String(v.word).toUpperCase())}</h2>
+            <div class="vocab-labels">
+              <span class="vocab-label">${esc(v.pos)}</span>
+              <span class="vocab-label">${esc(v.context || 'General')}</span>
+            </div>
+            <p class="vocab-scroll-hint">Scroll for meaning &amp; usage ↓</p>
+          </div>
+          <div class="vocab-details">
+            <div class="vocab-trans">
+              <div class="vocab-trans__box vocab-trans__box--fil"><span>Filipino</span><strong>${esc(v.filipino || '—')}</strong></div>
+              <div class="vocab-trans__box vocab-trans__box--en"><span>English</span><strong>${esc(v.english || '—')}</strong></div>
+            </div>
+            <div class="vocab-detail-block">
+              <p class="vocab-detail-label">Definition</p>
+              <p>${esc(v.meaning || 'No definition is recorded for this entry yet.')}</p>
+            </div>
+            <div class="vocab-detail-block">
+              <p class="vocab-detail-label">Usage context</p>
+              <p>${esc(v.usage || 'Everyday community and maritime usage notes are still being documented.')}</p>
+            </div>
+            ${v.contributedBy ? `<div class="vocab-detail-block"><p class="vocab-detail-label">Contributed by</p><p>${esc(v.contributedBy)}</p></div>` : ''}
+            <div class="vocab-detail-block">
+              <p class="vocab-detail-label">Source</p>
+              <p>${esc(v.source || 'Community documentation — verify with Sama Dilaut elders and native speakers.')}</p>
+            </div>
+          </div>
+        </div>
+      </div>`;
+
+    document.body.appendChild(overlay);
+    vocabOverlay = overlay;
+    document.body.classList.add('vocab-open');
+    requestAnimationFrame(() => overlay.classList.add('is-open'));
+
+    // Scroll-driven reveal: the huge word lifts and shrinks while the
+    // details below grow into view; scrolling back reverses both.
+    const scroller = $('.vocab-overlay__scroll', overlay);
+    const hero = $('.vocab-hero', overlay);
+    const wordEl = $('.vocab-word', overlay);
+    const detailsEl = $('.vocab-details', overlay);
+    const updateReveal = () => {
+      if (!scroller || !wordEl || !detailsEl) return;
+      const span = (hero && hero.offsetHeight ? hero.offsetHeight : window.innerHeight) * 0.85;
+      const p = Math.max(0, Math.min(1, scroller.scrollTop / span));
+      if (wordEl.style.transition !== 'opacity .25s ease') wordEl.style.transition = 'opacity .25s ease';
+      wordEl.style.transform = `translate3d(0, ${(-p * 44).toFixed(2)}px, 0) scale(${(1 - p * 0.5).toFixed(4)})`;
+      wordEl.style.opacity = String(1 - p * 0.3);
+      detailsEl.style.transform = `scale(${(0.72 + p * 0.28).toFixed(4)})`;
+      detailsEl.style.opacity = String(0.5 + p * 0.5);
+    };
+    if (scroller) scroller.addEventListener('scroll', updateReveal, { passive: true });
+    overlay._onResize = updateReveal;
+    window.addEventListener('resize', updateReveal, { passive: true });
+
+    const closeBtn = $('.vocab-overlay__close', overlay);
+    if (closeBtn) {
+      closeBtn.addEventListener('click', closeVocabOverlay);
+      requestAnimationFrame(() => closeBtn.focus());
+    }
+    overlay.addEventListener('click', e => { if (e.target === overlay) closeVocabOverlay(); });
+    overlay._onKey = e => { if (e.key === 'Escape') closeVocabOverlay(); };
+    document.addEventListener('keydown', overlay._onKey);
   }
 
   function dl(pairs) {
@@ -1125,7 +1227,7 @@
       ${filterBar(searchControl('k-q', 'Search gallery', st.q, 'Search by name, material, ingredient…'))}
       <div id="k-note"></div>
       <p class="results-count" id="k-count" aria-live="polite"></p>
-      <div class="grid grid--3" id="k-list"></div>
+      <div class="kultura-grid" id="k-list"></div>
       ${seedNote()}`;
 
     const list = $('#k-list', root);
@@ -1138,15 +1240,11 @@
       $('#k-note', root).innerHTML = st.category === 'food' ? foodNote() : '';
       $('#k-count', root).textContent = `${items.length} ${items.length === 1 ? 'item' : 'items'}`;
       list.innerHTML = items.length ? items.map(c => `
-        <article class="card card--gallery">
-          <button type="button" class="card__hit" data-id="${c.id}" aria-label="View details for ${esc(c.name)}"></button>
-          <div class="card__art">${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy">` : art(c.category, c.name)}</div>
-          <div class="card__body">
-            <p class="kicker">${esc(C.culture[c.category] || c.category)}</p>
-            <h3>${esc(c.name)}</h3>
-            ${c.subtype ? `<p class="card__sub">${esc(c.subtype)}</p>` : ''}
-            <p class="muted">${esc(truncate(c.description, 120))}</p>
-          </div>
+        <article class="kultura-card" data-id="${c.id}" tabindex="0" role="button" aria-label="View details for ${esc(c.name)}">
+          <div class="kultura-card__art">${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy">` : art(c.category, c.name)}</div>
+          <p class="kultura-card__cat">${esc(C.culture[c.category] || c.category)}</p>
+          <h3 class="kultura-card__name">${esc(c.name)}</h3>
+          ${c.subtype ? `<span class="kultura-card__sub">${esc(c.subtype)}</span>` : ''}
         </article>`).join('')
         : emptyState('Nothing in the gallery matches', 'Try another keyword or category.');
     };
@@ -1156,9 +1254,13 @@
       if (ch) { st.category = ch.dataset.cat; draw(); }
     });
     bindFilters(root, st, { 'k-q': 'q' }, draw);
-    list.addEventListener('click', e => {
-      const b = e.target.closest('[data-id]');
-      if (b) showCulture(Store.byId('culture', b.dataset.id));
+    const openFromEvent = e => {
+      const card = e.target.closest('.kultura-card');
+      if (card) showCulture(Store.byId('culture', card.dataset.id));
+    };
+    list.addEventListener('click', openFromEvent);
+    list.addEventListener('keydown', e => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.kultura-card')) { e.preventDefault(); openFromEvent(e); }
     });
     draw();
   }
@@ -1166,22 +1268,82 @@
   const foodNote = () => `<aside class="note note--warm" role="note"><span class="note__icon" aria-hidden="true">!</span>
     <p>Recipes, ingredients and even dish names can vary across Maranao families and communities. The descriptions here are general and are not presented as the only “authentic” version.</p></aside>`;
 
+  function closeCultureOverlay() {
+    if (!cultureOverlay) return;
+    const el = cultureOverlay;
+    cultureOverlay = null;
+    if (el._onKey) document.removeEventListener('keydown', el._onKey);
+    if (el._onResize) window.removeEventListener('resize', el._onResize);
+    el.classList.remove('is-open');
+    document.body.classList.remove('vocab-open');
+    const remove = () => el.remove();
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) remove();
+    else setTimeout(remove, 360);
+  }
+
   function showCulture(c) {
     if (!c) return;
-    openModal({
-      title: c.name, wide: true,
-      body: `
-        <div class="detail detail--media">
-          <div class="detail__art">${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : art(c.category, c.name)}</div>
-          <div>
-            <div class="card__meta"><span class="tag tag--gold">${esc(C.culture[c.category] || c.category)}</span>${c.subtype ? `<span class="tag">${esc(c.subtype)}</span>` : ''}</div>
-            <p class="detail__lede">${esc(c.description)}</p>
+    closeCultureOverlay();
+
+    const overlay = document.createElement('div');
+    overlay.className = 'vocab-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', `${c.name} — cultural heritage details`);
+    overlay.innerHTML = `
+      <button type="button" class="vocab-overlay__close" aria-label="Close details">✕</button>
+      <div class="vocab-overlay__scroll">
+        <div class="vocab-overlay__content">
+          <div class="vocab-hero culture-hero">
+            <p class="vocab-kicker">${esc(C.culture[c.category] || c.category)}</p>
+            <div class="culture-hero__media">${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : art(c.category, c.name)}</div>
+            <h2 class="culture-hero__name">${esc(c.name)}</h2>
+            ${c.subtype ? `<div class="vocab-labels"><span class="vocab-label">${esc(c.subtype)}</span></div>` : ''}
+            <p class="vocab-scroll-hint">Scroll for details ↓</p>
+          </div>
+          <div class="vocab-details culture-details">
+            <div class="culture-lede">${esc(c.description)}</div>
             ${dl([['Origin / history', c.origin], ['Materials / construction', c.materials], ['Ingredients', c.ingredients],
               ['Uses / occasions', c.uses], ['Significance', c.significance], ['Contributed by', c.contributedBy], ['Reference / source', c.source]])}
             ${c.category === 'food' ? foodNote() : ''}
           </div>
-        </div>`
-    });
+        </div>
+      </div>`;
+
+    document.body.appendChild(overlay);
+    cultureOverlay = overlay;
+    document.body.classList.add('vocab-open');
+    requestAnimationFrame(() => overlay.classList.add('is-open'));
+
+    const scroller = $('.vocab-overlay__scroll', overlay);
+    const hero = $('.culture-hero', overlay);
+    const media = $('.culture-hero__media', overlay);
+    const nameEl = $('.culture-hero__name', overlay);
+    const detailsEl = $('.culture-details', overlay);
+    const updateReveal = () => {
+      if (!scroller || !media || !detailsEl) return;
+      const span = (hero && hero.offsetHeight ? hero.offsetHeight : window.innerHeight) * 0.85;
+      const p = Math.max(0, Math.min(1, scroller.scrollTop / span));
+      media.style.transform = `translate3d(0, ${(-p * 34).toFixed(2)}px, 0) scale(${(1 - p * 0.42).toFixed(4)})`;
+      media.style.opacity = String(1 - p * 0.35);
+      if (nameEl) {
+        if (nameEl.style.transition !== 'opacity .25s ease') nameEl.style.transition = 'opacity .25s ease';
+        nameEl.style.transform = `translate3d(0, ${(-p * 24).toFixed(2)}px, 0) scale(${(1 - p * 0.22).toFixed(4)})`;
+      }
+      detailsEl.style.transform = `scale(${(0.72 + p * 0.28).toFixed(4)})`;
+      detailsEl.style.opacity = String(0.5 + p * 0.5);
+    };
+    if (scroller) scroller.addEventListener('scroll', updateReveal, { passive: true });
+    overlay._onResize = updateReveal;
+    window.addEventListener('resize', updateReveal, { passive: true });
+
+    const closeBtn = $('.vocab-overlay__close', overlay);
+    if (closeBtn) {
+      closeBtn.addEventListener('click', closeCultureOverlay);
+      requestAnimationFrame(() => closeBtn.focus());
+    }
+    overlay._onKey = e => { if (e.key === 'Escape') closeCultureOverlay(); };
+    document.addEventListener('keydown', overlay._onKey);
   }
 
   /* ---------- Kasaysayan ---------- */
