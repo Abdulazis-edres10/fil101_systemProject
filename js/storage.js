@@ -101,16 +101,40 @@
     if (S.UI && S.UI.toast) S.UI.toast(msg, 'error');
   }
 
-  // Supabase queries run lazily when awaited, so chaining keeps writes in order
-  // (e.g. an insert always lands before a follow-up update of the same row).
+  // Writes run one after another so an insert always lands before a
+  // follow-up update of the same row.
   let queue = Promise.resolve();
-  function sync(query) {
+  function sync(task) {
     queue = queue
-      .then(() => query)
+      .then(task)
       .then(res => { if (res && res.error) reportSyncError(res.error); }, reportSyncError);
   }
 
   function flush() { return queue; }
+
+  /* ---------- Images → Supabase Storage ---------- */
+  // Uploaded pictures arrive as data: URLs. Storing those inside rows made
+  // every page load download megabytes, so they go to Storage and the row
+  // keeps only the public URL.
+  const BUCKET = 'images';
+  const IMAGE_FIELDS = ['image', 'avatar'];
+  const isDataUrl = v => typeof v === 'string' && v.startsWith('data:image/');
+
+  async function uploadDataUrl(dataUrl, prefix) {
+    const blob = await (await fetch(dataUrl)).blob();
+    const ext = (blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
+    const path = `${prefix}-${Date.now().toString(36)}.${ext}`;
+    const bucket = client().storage.from(BUCKET);
+    const { error } = await bucket.upload(path, blob, { contentType: blob.type });
+    if (error) throw new Error(error.message);
+    return bucket.getPublicUrl(path).data.publicUrl;
+  }
+
+  async function uploadImages(name, rec) {
+    for (const field of IMAGE_FIELDS) {
+      if (isDataUrl(rec[field])) rec[field] = await uploadDataUrl(rec[field], `${name}/${rec.id}`);
+    }
+  }
 
   /* ---------- Collection helpers ---------- */
   const COLLECTION_PREFIX = { vocab: 'voc', culture: 'cul', history: 'his', timeline: 'tl', contributions: 'con' };
@@ -122,7 +146,10 @@
     const now = new Date().toISOString();
     const rec = Object.assign({ id: uid(COLLECTION_PREFIX[name]), createdAt: now, updatedAt: now }, item);
     cache[name].unshift(rec);
-    sync(client().from(TABLE[name]).insert(toRow(name, rec)));
+    sync(async () => {
+      await uploadImages(name, rec);
+      return client().from(TABLE[name]).insert(toRow(name, rec));
+    });
     return rec;
   }
 
@@ -130,16 +157,19 @@
     const list = cache[name];
     const i = list.findIndex(x => x.id === id);
     if (i < 0) throw new Error('Record not found.');
-    list[i] = Object.assign({}, list[i], patch, { id, updatedAt: new Date().toISOString() });
-    const row = toRow(name, list[i]);
-    delete row.created_at;
-    sync(client().from(TABLE[name]).update(row).eq('id', id));
-    return list[i];
+    const rec = list[i] = Object.assign({}, list[i], patch, { id, updatedAt: new Date().toISOString() });
+    sync(async () => {
+      await uploadImages(name, rec);
+      const row = toRow(name, rec);
+      delete row.created_at;
+      return client().from(TABLE[name]).update(row).eq('id', id);
+    });
+    return rec;
   }
 
   function destroy(name, id) {
     cache[name] = cache[name].filter(x => x.id !== id);
-    sync(client().from(TABLE[name]).delete().eq('id', id));
+    sync(() => client().from(TABLE[name]).delete().eq('id', id));
   }
 
   function userCount() { return Math.max(totalUsers, cache.users.length); }

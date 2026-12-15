@@ -110,6 +110,13 @@ create policy "contrib insert" on public.contributions for insert
 drop policy if exists "contrib withdraw" on public.contributions;
 create policy "contrib withdraw" on public.contributions for delete
   using ((user_id = auth.uid() and status = 'Pending') or public.is_admin());
+-- Public bucket for uploaded pictures; rows store only the public URL.
+insert into storage.buckets (id, name, public) values ('images', 'images', true)
+  on conflict (id) do update set public = true;
+drop policy if exists "images upload" on storage.objects;
+create policy "images upload" on storage.objects for insert to authenticated
+  with check (bucket_id = 'images');
+
 drop policy if exists "contrib admin update" on public.contributions;
 create policy "contrib admin update" on public.contributions for update
   using (public.is_admin()) with check (public.is_admin());
