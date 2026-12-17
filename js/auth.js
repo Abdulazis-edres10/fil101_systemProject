@@ -67,6 +67,24 @@
     return afterSignIn(data.user);
   }
 
+  async function requestPasswordReset(email) {
+    const e = String(email || '').trim().toLowerCase();
+    if (!EMAIL_RE.test(e)) throw new Error('Please enter a valid email address.');
+    const redirectTo = location.origin + location.pathname + '#/reset-password';
+    const { error } = await db().auth.resetPasswordForEmail(e, { redirectTo });
+    if (error) throw new Error(error.message);
+  }
+
+  async function resetPassword(password) {
+    if (String(password || '').length < 6) throw new Error('New password must be at least 6 characters.');
+    const { data, error } = await db().auth.getUser();
+    if (error || !data || !data.user) {
+      throw new Error('This reset link is invalid or has expired. Please request a new one.');
+    }
+    const { error: updateError } = await db().auth.updateUser({ password: String(password) });
+    if (updateError) throw new Error(updateError.message);
+  }
+
   function logout() {
     sessionUserId = null;
     S.Store.clearPrivate();
@@ -107,5 +125,5 @@
     return rest;
   }
 
-  S.Auth = { EMAIL_RE, restore, register, login, logout, current, changePassword, changeEmail, publicUser, findByEmail };
+  S.Auth = { EMAIL_RE, restore, register, login, requestPasswordReset, resetPassword, logout, current, changePassword, changeEmail, publicUser, findByEmail };
 })(window.LAYAG);

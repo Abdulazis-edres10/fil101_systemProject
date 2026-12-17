@@ -26,7 +26,9 @@
       if (!window.supabase || !/^https:\/\//.test(cfg.supabaseUrl || '')) {
         throw new Error('Supabase is not configured.');
       }
-      db = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+      // PKCE keeps recovery codes in the query string instead of the hash,
+      // so they do not collide with the app's #/ hash routing.
+      db = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { flowType: 'pkce' } });
     }
     return db;
   }

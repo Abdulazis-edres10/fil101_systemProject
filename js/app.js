@@ -97,6 +97,7 @@
     '/':                    { title: 'Home', view: viewLanding, access: 'public' },
     '/login':               { title: 'Login', view: v => viewAuth(v, 'login'), access: 'guest' },
     '/register':            { title: 'Register', view: v => viewAuth(v, 'register'), access: 'guest' },
+    '/reset-password':      { title: 'Reset Password', view: viewResetPassword, access: 'public' },
     '/wika':                { title: 'Language Preservation', view: viewWika, access: 'user' },
     '/kultura':             { title: 'Cultural Heritage Gallery', view: viewKultura, access: 'user' },
     '/kasaysayan':          { title: 'History', view: viewKasaysayan, access: 'user' },
@@ -329,7 +330,7 @@
     const landingMenuBtn = $('#landing-menu-toggle');
     const drawerActions = $('#landing-drawer-actions');
     const isLanding = path === '/';
-    const isAuth = path === '/login' || path === '/register';
+    const isAuth = path === '/login' || path === '/register' || path === '/reset-password';
     const displayName = user ? (String(user.name || '').replace(/^LAYAG\s+/i, '') || user.name) : '';
     const roleLabel = user ? (user.role === 'admin' ? 'Administrator' : 'Registered User') : '';
 
@@ -676,8 +677,7 @@
     };
     const heroActions = user
       ? `<a class="btn btn--gold btn--lg" href="#${homeFor(user)}">Go to my ${user.role === 'admin' ? 'dashboard' : 'workspace'}</a>`
-      : `<a class="btn btn--gold btn--lg" href="#/register">Create a free account</a>
-         <a class="btn btn--light btn--lg" href="#/login">Log in</a>`;
+      : `<a class="btn btn--gold btn--lg" href="#/register">Create a free account</a>`;
 
     const featureModules = [
       ['01', 'Wika', 'Language Preservation',
@@ -903,6 +903,18 @@
                 </div>
                 <p class="form__error" id="login-error" role="alert" hidden></p>
                 <button type="submit" class="btn auth-submit btn--block">Log in</button>
+                <button type="button" class="auth-forgot" id="forgot-toggle">Forgot password?</button>
+              </form>
+              <form id="forgot-form" class="auth-form" novalidate hidden>
+                <p class="field__help">Enter your email and we'll send you a link to reset your password.</p>
+                <div class="field">
+                  <label for="forgot-email">Email</label>
+                  <input id="forgot-email" name="email" type="email" autocomplete="email" placeholder="name@example.com" required>
+                </div>
+                <p class="form__error" id="forgot-error" role="alert" hidden></p>
+                <p class="form__success" id="forgot-success" role="status" hidden></p>
+                <button type="submit" class="btn auth-submit btn--block">Send reset link</button>
+                <button type="button" class="auth-forgot" id="forgot-back">← Back to log in</button>
               </form>
               <p class="auth-switch">Don't have an account? <a href="#/register" data-auth-switch="register">Create an account</a></p>
             </div>
@@ -954,6 +966,12 @@
     const regForm = $('#register-form', split);
     const loginErr = $('#login-error', split);
     const regErr = $('#register-error', split);
+    const forgotForm = $('#forgot-form', split);
+    const forgotEmail = $('#forgot-email', split);
+    const forgotErr = $('#forgot-error', split);
+    const forgotSuccess = $('#forgot-success', split);
+    const forgotToggle = $('#forgot-toggle', split);
+    const forgotBack = $('#forgot-back', split);
 
     // Graceful image fallbacks for welcome backgrounds and brand wordmarks.
     $$('.auth-visual__img', split).forEach(img => {
@@ -973,6 +991,10 @@
 
     function syncPanels(activeMode, moveFocus) {
       const reg = activeMode === 'register';
+      forgotForm.hidden = true;
+      loginForm.hidden = false;
+      forgotErr.hidden = true;
+      forgotSuccess.hidden = true;
       split.classList.toggle('is-register', reg);
       loginPanel.classList.toggle('is-active', !reg);
       regPanel.classList.toggle('is-active', reg);
@@ -1017,11 +1039,53 @@
       if (input) input.focus();
     }
 
-    [loginForm, regForm].forEach(form => {
+    [loginForm, regForm, forgotForm].forEach(form => {
       form.addEventListener('input', e => {
         const wrap = e.target.closest('.field');
         if (wrap) wrap.classList.remove('field--invalid');
       });
+    });
+
+    forgotToggle.addEventListener('click', () => {
+      loginForm.hidden = true;
+      forgotForm.hidden = false;
+      loginErr.hidden = true;
+      forgotErr.hidden = true;
+      forgotSuccess.hidden = true;
+      forgotEmail.value = '';
+      forgotEmail.focus();
+    });
+    forgotBack.addEventListener('click', () => {
+      forgotForm.hidden = true;
+      loginForm.hidden = false;
+      loginForm.elements.email.focus();
+    });
+
+    forgotForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      clearFormState(forgotForm, forgotErr);
+      forgotSuccess.hidden = true;
+      const email = String(forgotEmail.value || '').trim();
+      if (!Auth.EMAIL_RE.test(email)) {
+        failField(forgotEmail, forgotErr, 'Please enter a valid email address.');
+        return;
+      }
+      const btn = forgotForm.querySelector('[type=submit]');
+      const label = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Sending…';
+      try {
+        await Auth.requestPasswordReset(email);
+        forgotSuccess.textContent = `If an account exists for ${email}, a reset link has been sent. Check your inbox and spam folder.`;
+        forgotSuccess.hidden = false;
+        forgotEmail.value = '';
+      } catch (ex) {
+        forgotErr.textContent = ex.message;
+        forgotErr.hidden = false;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = label;
+      }
     });
 
     loginForm.addEventListener('submit', async e => {
@@ -1091,6 +1155,80 @@
         else { regErr.textContent = ex.message; regErr.hidden = false; }
         btn.disabled = false;
         btn.textContent = origLabel;
+      }
+    });
+  }
+
+  /* =====================================================================
+     Password reset (from the link sent by Supabase Auth)
+     ===================================================================== */
+  function viewResetPassword(root) {
+    root.innerHTML = `
+      <section class="section">
+        <div class="container container--narrow">
+          <div class="auth-reset-card">
+            <h1 class="auth__title" tabindex="-1">Set a new password</h1>
+            <p class="field__help">Choose a new password for your LAYAG account.</p>
+            <form id="reset-form" class="auth-form" novalidate>
+              <div class="field">
+                <label for="reset-password">New password</label>
+                <input id="reset-password" name="password" type="password" autocomplete="new-password" placeholder="At least 6 characters" minlength="6" required>
+              </div>
+              <div class="field">
+                <label for="reset-confirm">Confirm new password</label>
+                <input id="reset-confirm" name="confirm" type="password" autocomplete="new-password" placeholder="Re-enter your new password" required>
+              </div>
+              <p class="form__error" id="reset-error" role="alert" hidden></p>
+              <button type="submit" class="btn auth-submit btn--block">Update password</button>
+            </form>
+            <p class="auth-switch"><a href="#/login">Back to log in</a></p>
+          </div>
+        </div>
+      </section>`;
+
+    const form = $('#reset-form', root);
+    const err = $('#reset-error', root);
+    const pw = form.elements.password;
+    const confirm = form.elements.confirm;
+
+    form.addEventListener('input', e => {
+      const wrap = e.target.closest('.field');
+      if (wrap) wrap.classList.remove('field--invalid');
+      err.hidden = true;
+    });
+
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      err.hidden = true;
+      $$('.field--invalid', form).forEach(f => f.classList.remove('field--invalid'));
+      const next = String(pw.value || '');
+      if (next.length < 6) {
+        pw.closest('.field').classList.add('field--invalid');
+        err.textContent = 'Password must be at least 6 characters.';
+        err.hidden = false;
+        pw.focus();
+        return;
+      }
+      if (next !== String(confirm.value || '')) {
+        confirm.closest('.field').classList.add('field--invalid');
+        err.textContent = 'Passwords do not match.';
+        err.hidden = false;
+        confirm.focus();
+        return;
+      }
+      const btn = form.querySelector('[type=submit]');
+      btn.disabled = true;
+      btn.textContent = 'Updating…';
+      try {
+        await Auth.resetPassword(next);
+        Auth.logout();
+        toast('Password updated. Please log in with your new password.', 'success');
+        go('/login');
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+        btn.disabled = false;
+        btn.textContent = 'Update password';
       }
     });
   }
